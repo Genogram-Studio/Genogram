@@ -1146,7 +1146,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                 {viewer && liveState === "live" && !projector ? ` · ${tx(["Answer below ↓", "아래에서 답을 보내세요 ↓", "請在下方回答 ↓"])}` : ""}
               </div>
             </div>
-            <div style={{ flex: 1, minHeight: 160, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div style={{ flex: 1, minHeight: big ? 300 : 220, position: "relative" }}>
               <WordCloud words={cd.words} big={big} showCounts={showCounts}
                 emptyText={viewer ? tx(["No answers yet — be the first!", "아직 답이 없습니다 — 첫 답을 보내 보세요!", "還沒有回答 — 來當第一個吧！"]) : share ? tx(["Waiting for answers… (QR on 📡)", "답을 기다리는 중… (📡에서 QR을 보여 주세요)", "等待回答中…（在 📡 顯示 QR 碼）"]) : ""} />
             </div>
