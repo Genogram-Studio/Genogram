@@ -800,6 +800,41 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
   };
   const exportMine = () => downloadMemo(mergedForViewer());
 
+  /* ── 글로 복사 — 메모를 읽기 쉬운 글로 만들어 카카오톡·메모 앱에 붙여 넣게 한다 ── */
+  const [textOut, setTextOut] = useState(null);           // 미리 보기 창에 띄울 글
+  const cardsAsText = (cards, { srcShown, langs }) => [...cards]
+    .filter((c) => c.text.trim())
+    .sort((a, b) => (Math.abs(a.y - b.y) > 30 ? a.y - b.y : a.x - b.x))     // 위에서 아래로, 같은 줄이면 왼쪽부터
+    .map((c) => {
+      const src = detectMemoLang(c.text), key = (lang) => keyOf(lang, c.text.trim());
+      const trs = langs.filter((l) => l !== src).map((l) => {
+        const e = c.tr?.[l]; return e?.text && e.key === key(l) ? `   ${LANG_BY_ID[l].tag}: ${e.text}` : null;
+      }).filter(Boolean);
+      const head = srcShown || !trs.length ? `• ${c.text.trim()}` : `•${trs.shift().replace(/^ {2}/, "")}`;
+      return [head, ...trs].join("\n");
+    }).join("\n\n");
+  const buildText = () => {
+    const date = new Date().toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+    const langs = MEMO_LANGS.map((l) => l.id).filter((id) => showSet[id]);
+    if (viewer) {
+      const h = host || emptyMemo();
+      const parts = [`${h.title || tx(["Lecture memo", "강의 메모", "講課筆記"])} — ${date}`];
+      const hostText = cardsAsText(h.cards, { srcShown: h.src !== "hide", langs });
+      if (hostText) parts.push(`[${tx(["Lecturer’s memo", "강사 메모", "講師筆記"])}]\n${hostText}`);
+      const mine = cardsAsText(doc.cards, { srcShown: true, langs: [] });
+      if (mine) parts.push(`[${tx(["My notes", "내 메모", "我的筆記"])}]\n${mine}`);
+      return parts.join("\n\n");
+    }
+    const body = cardsAsText(doc.cards, { srcShown: true, langs: translate ? langs : [] });
+    return [`${doc.title || tx(["Lecture memo", "강의 메모", "講課筆記"])} — ${date}`, body].filter(Boolean).join("\n\n");
+  };
+  const openTextOut = () => { if (editing) commitEdit(); setTextOut(buildText()); setDrawer(false); };
+  const copyText = async () => {
+    try { await navigator.clipboard.writeText(textOut); flash(tx(["Copied — paste it into a chat or notes app.", "복사했습니다 — 카카오톡이나 메모 앱에 붙여 넣으세요.", "已複製 — 可貼到聊天或筆記 App。"])); setTextOut(null); }
+    catch { flash(tx(["Select the text and copy it.", "글을 길게 눌러 전체 선택 후 복사해 주세요.", "請長按全選後複製。"])); }
+  };
+  const shareText = async () => { try { await navigator.share({ text: textOut }); setTextOut(null); } catch {} };
+
   /* ── 그리기 ─────────────────────────────── */
   const selCard = sel?.kind === "card" ? doc.cards.find((c) => c.id === sel.id) : null;
   const selLink = sel?.kind === "link" ? doc.links.find((l) => l.id === sel.id) : null;
@@ -859,6 +894,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
           {viewer && (
             <div style={S.group}>
               <button type="button" style={{ ...S.tool, background: C.pine, color: "#fff" }} onClick={saveMine}>💾 <span>{savedId ? tx(["Save again", "다시 저장", "再次儲存"]) : tx(["Save my memo", "내 메모 저장", "儲存我的筆記"])}</span></button>
+              <button type="button" style={{ ...S.tool, fontWeight: 700 }} onClick={openTextOut}>📝 <span>{tx(["Copy as text", "글로 복사", "複製文字"])}</span></button>
               <button type="button" style={S.tool} onClick={exportMine} title={tx(["Save as file", "파일로 저장", "存成檔案"])}>⬇<span className="lm-tool-label">{tx(["File", "파일", "檔案"])}</span></button>
               {savedId && <button type="button" style={S.tool} onClick={() => { location.href = `${location.pathname}?lecture=1`; }}>📂<span className="lm-tool-label">{tx(["My memos", "내 메모 목록", "我的筆記"])}</span></button>}
             </div>
@@ -1122,6 +1158,26 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
         </div>
       )}
 
+      {textOut != null && (
+        <div style={S.modalBack} onClick={() => setTextOut(null)}>
+          <div style={{ ...S.modal, width: 460 }} onClick={(e) => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <strong style={{ fontSize: 16, color: C.ink }}>📝 {tx(["Copy as text", "글로 복사", "複製文字"])}</strong>
+              <button type="button" style={S.small} onClick={() => setTextOut(null)}>✕</button>
+            </div>
+            <textarea readOnly value={textOut} onFocus={(e) => e.target.select()} rows={12}
+              style={{ ...S.textarea, fontWeight: 400, fontSize: 14, resize: "vertical", width: "100%", minHeight: 200 }} />
+            <div style={{ fontSize: 11.5, color: C.mute, margin: "6px 2px 12px" }}>
+              {viewer ? tx(["Languages follow your 🌐 choice.", "번역 언어는 🌐에서 고른 언어를 따릅니다.", "翻譯語言依照 🌐 的選擇。"]) : tx(["Translations follow the 🌐 languages that are on.", "번역은 🌐에서 켠 언어가 들어갑니다.", "翻譯依照 🌐 已開啟的語言。"])}
+            </div>
+            <div style={{ display: "flex", gap: 8, justifyContent: "flex-end" }}>
+              {typeof navigator !== "undefined" && navigator.share && <button type="button" style={S.small} onClick={shareText}>{tx(["Share…", "공유…", "分享…"])}</button>}
+              <button type="button" style={{ ...S.small, background: C.pine, color: "#fff", borderColor: C.pine, fontWeight: 700 }} onClick={copyText}>{tx(["Copy", "복사", "複製"])}</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {subsOpen && !present && (viewer || share) && (
         <div style={S.subsPanel}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 8 }}>
@@ -1218,6 +1274,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
             )) : <div style={{ fontSize: 12.5, color: C.mute }}>{tx(["No saved memos yet.", "저장된 메모가 아직 없습니다.", "尚無已儲存的筆記。"])}</div>}
           </div>
           <div style={{ height: 1, background: C.rule, margin: "12px 0" }} />
+          <button type="button" style={S.wide} onClick={openTextOut}>📝 {tx(["Copy as text", "글로 복사", "複製文字"])}</button>
           <button type="button" style={S.wide} onClick={exportFile}>⬇ {tx(["Save as file", "파일로 저장", "存成檔案"])}</button>
           <button type="button" style={S.wide} onClick={() => fileRef.current?.click()}>📄 {tx(["Open a memo file", "메모 파일 열기", "開啟筆記檔案"])}</button>
           <input ref={fileRef} type="file" accept="application/json,.json" onChange={importFile} style={{ display: "none" }} />
