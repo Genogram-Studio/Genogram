@@ -12,6 +12,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { BASE_LANG_COUNT, packText } from "./locales.js";
 import { inkHit, stepFont } from "./drawingTools.js";
+import WordCloud from "./WordCloud.jsx";
 
 const C = {
   ink: "#14243A", ink2: "#2D435D", mute: "#3D5064", faint: "#A6B4C2",
@@ -59,7 +60,7 @@ export function detectMemoLang(text) {
 }
 
 export function emptyMemo() {
-  return { kind: "lecture-memo", version: 1, id: uid(), title: "", cards: [], links: [], ink: [], show: { ...DEFAULT_SHOW }, src: "small", savedAt: "" };
+  return { kind: "lecture-memo", version: 1, id: uid(), title: "", cards: [], links: [], ink: [], show: { ...DEFAULT_SHOW }, src: "small", questions: [], page: "memo", savedAt: "" };
 }
 export function normalizeMemo(d) {
   if (!d || typeof d !== "object") return emptyMemo();
@@ -72,6 +73,10 @@ export function normalizeMemo(d) {
     show: { ...DEFAULT_SHOW, ...(d.show || {}) },
     /* 원문(내가 친 글) 보이기: small(작게, 기본) · normal(보통) · hide(숨김) — 번역이 붙는 상자에만 적용 */
     src: ["small", "normal", "hide"].includes(d.src) ? d.src : "small",
+    /* 질문(단어 구름) 페이지: [{id, text, lang}] — lang이 있으면 답을 그 언어로 번역해 모은다 */
+    questions: Array.isArray(d.questions) ? d.questions.filter((q) => q && q.id).map((q) => ({ id: String(q.id), text: String(q.text || ""), lang: q.lang || "", ...(q.tr ? { tr: q.tr } : {}) })) : [],
+    page: typeof d.page === "string" ? d.page : "memo",
+    ...(d.clouds && typeof d.clouds === "object" ? { clouds: d.clouds } : {}),
   };
 }
 const hasContent = (d) => !!(d.title || d.cards.length || d.ink.length);
@@ -118,7 +123,7 @@ function loadViewerHost(room) {
 }
 /* 공유로 내보내는 내용 — 화면 상태(선택 등)는 빼고 그림과 번역만 */
 const publicDoc = (d) => ({
-  title: d.title, show: d.show, src: d.src, links: d.links, ink: d.ink,
+  title: d.title, show: d.show, src: d.src, links: d.links, ink: d.ink, page: d.page || "memo",
   cards: d.cards.map(({ id, x, y, w, size, color, text, tr, from }) => ({ id, x, y, w, size, color, text, tr, ...(from ? { from } : {}) })),
 });
 let SHARE = null;
@@ -207,6 +212,10 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     if (!viewer && others.length) setSubsOpen(true);        // 강사 화면에는 '모두의 메모' 칸이 저절로 열린다
     if (others.length) flash(`👥 ${tx(["New memo", "새 메모", "新筆記"])}: ${others.map((x) => x.name || `${tx(["Anonymous", "익명", "匿名"])} ${x.no}`).join(", ")}`);
   };
+  /* 단어 구름 답(강사 화면) — 질문별 {people, words:[[단어, 낸 사람 수]]} */
+  const [answers, setAnswers] = useState({});
+  const avRef = useRef(0);
+  const takeAnswers = (r) => { if (r && Number.isFinite(r.av) && r.answers && r.av > avRef.current) { avRef.current = r.av; setAnswers(r.answers); } };
   useEffect(() => {
     if (!viewer || !liveApi || !room) return;
     let alive = true, ver = 0, timer = null, lastChange = Date.now(), first = true, state = "connecting";
@@ -364,6 +373,16 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
         wanted.push({ key, text, src, lang });
       }
     }
+    /* 질문 글은 켠 언어로, 단어 구름 답은 질문에 정한 '모으는 언어'로 번역해 둔다(TR_CACHE에만) */
+    if (!viewer) for (const q of doc.questions || []) {
+      const qt = q.text.trim();
+      if (qt) { const src = detectMemoLang(qt); for (const lang of targetsOf({ text: qt })) { const key = keyOf(lang, qt); if (!TR_CACHE.has(key) && !inflight.current.has(key) && !failed.current.has(key)) wanted.push({ key, text: qt, src, lang }); } }
+      if (q.lang) for (const [w] of answers[q.id]?.words || []) {
+        const src = detectMemoLang(w); if (src === q.lang) continue;
+        const key = keyOf(q.lang, w);
+        if (!TR_CACHE.has(key) && !inflight.current.has(key) && !failed.current.has(key)) wanted.push({ key, text: w, src, lang: q.lang });
+      }
+    }
     /* 강사 화면: 사람들이 보낸 메모(자기 언어로 쓴 것)도 강사가 켠 언어로 번역해 둔다 — 문서에는 넣지 않고 TR_CACHE에만 */
     if (!viewer) for (const x of subs) for (const card of x.cards) {
       const text = String(card.text || "").trim(); if (!text) continue;
@@ -392,7 +411,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     });
     if (wanted.length) setTick((t) => t + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.cards, doc.show, translate, tick, editing?.id, subs]);
+  }, [doc.cards, doc.show, translate, tick, editing?.id, subs, doc.questions, answers]);
 
   const retry = (key) => { failed.current.delete(key); setTick((t) => t + 1); };
 
@@ -657,13 +676,68 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
   const [shareStatus, setShareStatus] = useState({ at: 0, error: "" });
   const [qrSvg, setQrSvg] = useState("");
   const docRef = useRef(doc); docRef.current = doc;
+
+  /* ── 질문 페이지(단어 구름) ─────────────────────────────── */
+  const questionsPub = useMemo(() => (doc.questions || []).map((q) => {
+    const all = cachedTr(q.text), tr = {};
+    MEMO_LANGS.forEach((l) => { if (doc.show[l.id] && all[l.id]) tr[l.id] = all[l.id].text; });
+    return { id: q.id, text: q.text, lang: q.lang, tr };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [doc.questions, doc.show, tick]);
+  /* 답을 단어별로 모은다 — '모으는 언어'가 정해져 있으면 번역한 말끼리 합친다(예: family · 家庭 → 가족) */
+  const cloudsMemo = useMemo(() => {
+    const out = {};
+    for (const q of doc.questions || []) {
+      const a = answers[q.id]; if (!a) continue;
+      const groups = new Map();
+      for (const [w, c] of a.words) {
+        let label = w;
+        if (q.lang && detectMemoLang(w) !== q.lang) { const t = TR_CACHE.get(keyOf(q.lang, w)); if (t) label = t.replace(/[.。]$/, ""); }
+        const k = label.normalize("NFC").toLowerCase();
+        const g = groups.get(k) || { label, count: 0, variants: [] };
+        g.count += c; if (!g.variants.includes(w)) g.variants.push(w);
+        groups.set(k, g);
+      }
+      out[q.id] = { people: a.people, answers: a.words.reduce((n, [, c]) => n + c, 0), words: [...groups.values()].sort((x, y) => y.count - x.count).slice(0, 150) };
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc.questions, answers, tick]);
+  const liveExtra = viewer ? null : { questions: questionsPub, clouds: cloudsMemo };
+  const liveExtraKey = viewer ? "" : JSON.stringify(liveExtra);
+  const liveExtraRef = useRef(liveExtra); liveExtraRef.current = liveExtra;
+  const [viewPage, setViewPage] = useState(null);         // 보는 사람이 직접 고른 페이지(없으면 강사 화면을 따른다)
+  const qList = viewer ? (host?.questions || []) : questionsPub;
+  const cloudData = viewer ? (host?.clouds || {}) : cloudsMemo;
+  const hostPage = viewer ? (host?.page || "memo") : doc.page;
+  let page = viewer && !projector && viewPage ? viewPage : hostPage;
+  if (page !== "memo" && !qList.some((q) => q.id === page)) page = "memo";
+  const curQ = qList.find((q) => q.id === page) || null;
+  const [qDraft, setQDraft] = useState(null);             // 새 질문을 적는 중
+  const [qEdit, setQEdit] = useState(null);               // 질문 글을 고치는 중
+  const [showCounts, setShowCounts] = useState(false);
+  const setPage = (id) => {
+    if (editing) commitEdit();
+    if (viewer) setViewPage(id === hostPage ? null : id);
+    else apply((d) => ({ ...d, page: id }), false);
+  };
+  const addQuestion = (text) => {
+    const t = String(text || "").trim(); setQDraft(null); if (!t) return;
+    const id = "q" + uid();
+    apply((d) => ({ ...d, questions: [...d.questions, { id, text: t, lang: "" }], page: id }));
+  };
+  const updateQ = (id, patch) => apply((d) => ({ ...d, questions: d.questions.map((q) => (q.id === id ? { ...q, ...patch } : q)) }));
+  const deleteQ = (id) => {
+    if (!window.confirm(tx(["Delete this question page? (Answers already sent stay on the server until sharing ends.)", "이 질문 페이지를 지울까요? (이미 받은 답은 공유를 끝낼 때 함께 지워집니다.)", "要刪除此問題頁嗎？（已收到的回答會在結束分享時一併刪除。）"]))) return;
+    apply((d) => ({ ...d, questions: d.questions.filter((q) => q.id !== id), page: "memo" }));
+  };
   const shareRef = useRef(share); shareRef.current = share;
   const pushing = useRef({ busy: false, again: false, last: "" });
   const shareUrl = share ? `${location.origin}${location.pathname}?live=${share.room}` : "";
   const saveShare = (v) => { SHARE = v; try { v ? localStorage.setItem(SHARE_KEY, JSON.stringify(v)) : localStorage.removeItem(SHARE_KEY); } catch {} setShare(v); };
   const pushNow = useCallback(async () => {
     const sh = shareRef.current, ps = pushing.current; if (!sh || !liveApi) return;
-    const body = JSON.stringify(publicDoc(docRef.current));
+    const body = JSON.stringify({ ...publicDoc(docRef.current), ...liveExtraRef.current });
     if (body === ps.last) return;
     if (body.length > 1_700_000) { setShareStatus({ at: 0, error: "big" }); return; }
     if (ps.busy) { ps.again = true; return; }
@@ -676,7 +750,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     finally { ps.busy = false; if (ps.again) { ps.again = false; setTimeout(pushNow, 200); } }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [liveApi]);
-  useEffect(() => { if (!share) return; const t = setTimeout(pushNow, 350); return () => clearTimeout(t); }, [doc, share, pushNow]);
+  useEffect(() => { if (!share) return; const t = setTimeout(pushNow, 350); return () => clearTimeout(t); }, [doc, share, pushNow, liveExtraKey]);
   /* 연결이 잠깐 끊겼다면 다시 보낸다 */
   useEffect(() => { if (!share || !shareStatus.error || shareStatus.error === "big") return; const t = setTimeout(pushNow, 3000); return () => clearTimeout(t); }, [share, shareStatus, pushNow]);
   useEffect(() => {
@@ -714,14 +788,14 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     if (viewer || !share || !liveApi) return;
     let alive = true, timer = null;
     const tick = async () => {
-      try { const r = await liveApi.poll(share.room, 1e12, svRef.current); if (alive) takeSubs(r); } catch {}
-      if (alive) timer = setTimeout(tick, document.hidden ? 8000 : 3000);
+      try { const r = await liveApi.poll(share.room, 1e12, svRef.current, avRef.current); if (alive) { takeSubs(r); takeAnswers(r); } } catch {}
+      if (alive) timer = setTimeout(tick, document.hidden ? 8000 : (docRef.current.page || "memo") !== "memo" ? 2000 : 3000);
     };
     tick();
     return () => { alive = false; clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewer, share, liveApi]);
-  useEffect(() => { if (!share && !viewer) { setSubs([]); svRef.current = 0; setPeek([]); } }, [share, viewer]);
+  useEffect(() => { if (!share && !viewer) { setSubs([]); svRef.current = 0; setPeek([]); setAnswers({}); avRef.current = 0; } }, [share, viewer]);
   const subName = (x) => x.name || `${tx(["Anonymous", "익명", "匿名"])} ${x.no}`;
 
   /* 보는 사람: 내 메모 보내기 — 가명은 안 써도 된다. 보낸 메모는 방 안의 모두가 본다 */
@@ -754,6 +828,29 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
       setSendState({ kind: "err", msg });
       return false;
     }
+  };
+  /* 질문 페이지에서는 보내기 칸이 '답 보내기'가 된다 — 한 질문에 10개까지, 같은 말은 한 번만 센다 */
+  const [myAns, setMyAns] = useState(() => { try { return JSON.parse(localStorage.getItem(`gs:lec:ans:${room}`) || "{}") || {}; } catch { return {}; } });
+  useEffect(() => { if (viewer && room) { try { localStorage.setItem(`gs:lec:ans:${room}`, JSON.stringify(myAns)); } catch {} } }, [myAns, viewer, room]);
+  const sendAnswer = async () => {
+    const text = quick.trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!text || !curQ) { setSendState({ kind: "err", msg: tx(["Type an answer first.", "먼저 답을 적어 주세요.", "請先輸入回答。"]) }); return; }
+    setSendState({ kind: "busy" });
+    try {
+      const r = await liveApi.answer(room, cidOf(), curQ.id, text);
+      if (!r.ok) throw Object.assign(new Error(r.error || "answer"), { status: r.status });
+      setMyAns((m) => ({ ...m, [curQ.id]: [...(m[curQ.id] || []).filter((w) => w.toLowerCase() !== text.toLowerCase()), text] }));
+      setQuick(""); setSendState({ kind: "ok", answer: true });
+    } catch (e) {
+      setSendState({ kind: "err", msg: e.status === 409 ? tx(["Up to 10 answers per question.", "한 질문에 10개까지 보낼 수 있습니다.", "每個問題最多 10 個回答。"])
+        : e.status === 410 ? tx(["Sharing has ended.", "공유가 끝났습니다.", "分享已結束。"])
+        : `${tx(["Could not send — try again.", "보내지 못했습니다 — 다시 해 주세요.", "無法送出 — 請再試一次。"])}${e.status ? ` (${e.status})` : ""}` });
+    }
+  };
+  useEffect(() => { setSendState(null); }, [curQ?.id]);   // 페이지가 바뀌면 지난 '보냈습니다' 표시를 지운다
+  const removeAnswer = async (w) => {
+    if (!curQ) return;
+    try { const r = await liveApi.unanswer(room, cidOf(), curQ.id, w); if (r.ok) setMyAns((m) => ({ ...m, [curQ.id]: (m[curQ.id] || []).filter((x) => x !== w) })); } catch {}
   };
   const sendQuick = async () => {
     if (editing) commitEdit();
@@ -941,7 +1038,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
               <button type="button" aria-pressed={toolsOpen} style={{ ...S.tool, ...(toolsOpen ? S.toolOn : null) }} onClick={() => { setToolsOpen((v) => !v); if (toolsOpen) setMode("select"); }}>✎ <span>{tx(["Draw", "필기", "手寫"])}</span></button>
             </div>
           )}
-          {(!viewer || toolsOpen) && <>
+          {page === "memo" && (!viewer || toolsOpen) && <>
           <div style={S.group}>
             {toolBtn("select", tx(["Select", "선택", "選取"]), "↖")}
             {toolBtn("text", tx(["Memo box", "메모 상자", "筆記框"]), "▭")}
@@ -1012,7 +1109,67 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
         </div>
       )}
 
-      <div ref={boardRef} className="lm-board" style={{ ...S.board, cursor: mode === "text" ? "copy" : inkMode ? "crosshair" : "default" }}
+      {/* 페이지 탭 — 📝 메모 + 질문(단어 구름)들. 이전 질문도 지우지 않고 바로 다시 본다 */}
+      {!present && liveApi && (!viewer || qList.length > 0) && (
+        <div className="lm-tabs" style={S.tabs} data-lm-ui="">
+          <button type="button" aria-pressed={page === "memo"} onClick={() => setPage("memo")} style={{ ...S.tab, ...(page === "memo" ? S.tabOn : null) }}>📝 {tx(["Memo", "메모", "筆記"])}</button>
+          {qList.map((q, i) => (
+            <button type="button" key={q.id} aria-pressed={page === q.id} onClick={() => setPage(q.id)} title={q.text}
+              style={{ ...S.tab, ...(page === q.id ? S.tabOn : null), ...(viewer && hostPage === q.id && page !== q.id ? { borderColor: C.gold } : null) }}>
+              ☁ {i + 1}. {q.text.length > 18 ? q.text.slice(0, 17) + "…" : q.text}{(cloudData[q.id]?.people || 0) > 0 ? ` · ${cloudData[q.id].people}` : ""}
+            </button>
+          ))}
+          {!viewer && (qDraft == null
+            ? <button type="button" onClick={() => setQDraft("")} style={{ ...S.tab, borderStyle: "dashed", color: C.gold, fontWeight: 700 }}>＋ {tx(["Question (word cloud)", "질문 (단어 구름)", "問題（文字雲）"])}</button>
+            : <input autoFocus value={qDraft} onChange={(e) => setQDraft(e.target.value)} placeholder={tx(["Type the question and press Enter", "질문을 적고 엔터", "輸入問題後按 Enter"])}
+                onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); addQuestion(qDraft); } if (e.key === "Escape") setQDraft(null); }}
+                onBlur={() => addQuestion(qDraft)} style={{ ...S.title, width: 280, fontSize: 13 }} />)}
+          {viewer && viewPage && <button type="button" onClick={() => setViewPage(null)} style={{ ...S.tab, color: C.gold, borderColor: C.gold }}>↺ {tx(["Follow the lecturer", "강사 화면 따라가기", "跟隨講師"])}</button>}
+        </div>
+      )}
+
+      {page !== "memo" && curQ && (() => {
+        const cd = cloudData[curQ.id] || { people: 0, answers: 0, words: [] };
+        const big = present;
+        const trLines = Object.entries(curQ.tr || {}).filter(([l]) => (viewer ? showSet[l] : true) && l !== detectMemoLang(curQ.text));
+        return (
+          <div className="lm-cloudpage" style={{ flex: 1, minHeight: 0, overflow: "auto", display: "flex", flexDirection: "column", background: C.canvas, position: "relative" }}>
+            <div style={{ textAlign: "center", padding: big ? "34px 28px 6px" : "18px 16px 4px" }}>
+              {!viewer && qEdit != null
+                ? <input autoFocus value={qEdit} onChange={(e) => setQEdit(e.target.value)} onBlur={() => { if (qEdit.trim()) updateQ(curQ.id, { text: qEdit.trim() }); setQEdit(null); }}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing && e.keyCode !== 229) e.currentTarget.blur(); if (e.key === "Escape") setQEdit(null); }}
+                    style={{ ...S.title, width: "min(720px, 90%)", fontSize: 22, textAlign: "center" }} />
+                : <div style={{ fontSize: big ? 44 : 26, fontWeight: 800, color: C.ink, lineHeight: 1.25, wordBreak: "break-word" }}>{curQ.text}</div>}
+              {trLines.map(([l, t]) => <div key={l} style={{ fontSize: big ? 26 : 16, color: C.ink2, marginTop: 4, lineHeight: l === "th" || l === "km" ? 1.7 : 1.35 }}><span style={{ ...S.tag, marginRight: 6, verticalAlign: "middle" }}>{LANG_BY_ID[l].tag}</span>{t}</div>)}
+              <div style={{ fontSize: big ? 16 : 12.5, color: C.mute, marginTop: 8 }}>
+                {tx(["People", "참여", "參與"])} {cd.people || 0} · {tx(["Answers", "답", "回答"])} {cd.answers || 0}
+                {viewer && liveState === "live" && !projector ? ` · ${tx(["Answer below ↓", "아래에서 답을 보내세요 ↓", "請在下方回答 ↓"])}` : ""}
+              </div>
+            </div>
+            <div style={{ flex: 1, minHeight: 160, display: "flex", alignItems: "center", justifyContent: "center" }}>
+              <WordCloud words={cd.words} big={big} showCounts={showCounts}
+                emptyText={viewer ? tx(["No answers yet — be the first!", "아직 답이 없습니다 — 첫 답을 보내 보세요!", "還沒有回答 — 來當第一個吧！"]) : share ? tx(["Waiting for answers… (QR on 📡)", "답을 기다리는 중… (📡에서 QR을 보여 주세요)", "等待回答中…（在 📡 顯示 QR 碼）"]) : ""} />
+            </div>
+            {!viewer && !present && (
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "center", padding: "10px 12px 14px", borderTop: `1px solid ${C.rule}`, background: "#fff" }}>
+                {!share && <button type="button" onClick={startShare} style={{ ...S.small, background: C.pine, color: "#fff", borderColor: C.pine, fontWeight: 700 }}>📡 {tx(["Start live sharing to receive answers", "답을 받으려면 실시간 공유 시작", "開始即時分享以接收回答"])}</button>}
+                {translate && <div style={{ ...S.group, minHeight: 34 }} title={tx(["Translate answers into one language and merge the same words", "답을 한 언어로 번역해 같은 말끼리 합치기", "把回答翻成同一語言並合併相同的詞"])}>
+                  <span style={S.groupLabel}>{tx(["Merge in", "모으는 언어", "合併語言"])}</span>
+                  {[["", tx(["As typed", "원래 말 그대로", "原文"])], ...MEMO_LANGS.map((l) => [l.id, l.label])].map(([id, label]) => (
+                    <button type="button" key={id || "raw"} aria-pressed={(curQ.lang || "") === id} onClick={() => updateQ(curQ.id, { lang: id })}
+                      style={{ ...S.chip, ...((curQ.lang || "") === id ? S.chipOn : null) }}>{label}</button>
+                  ))}
+                </div>}
+                <button type="button" aria-pressed={showCounts} onClick={() => setShowCounts((v) => !v)} style={{ ...S.small, ...(showCounts ? { background: C.sageSoft, borderColor: C.sage } : null) }}># {tx(["Counts", "숫자 보기", "顯示次數"])}</button>
+                <button type="button" onClick={() => setQEdit(curQ.text)} style={S.small}>✎ {tx(["Edit question", "질문 고치기", "編輯問題"])}</button>
+                <button type="button" onClick={() => deleteQ(curQ.id)} style={{ ...S.small, color: C.red }}>🗑 {tx(["Delete page", "페이지 지우기", "刪除此頁"])}</button>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      <div ref={boardRef} className="lm-board" style={{ ...S.board, cursor: mode === "text" ? "copy" : inkMode ? "crosshair" : "default", ...(page !== "memo" && curQ ? { display: "none" } : null) }}
         onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} onWheel={onWheel}>
         <div style={{ position: "absolute", left: 0, top: 0, transformOrigin: "0 0", transform: `translate(${view.x}px, ${view.y}px) scale(${view.k})` }}>
           {/* 연결선 — 상자 아래에 깐다 */}
@@ -1154,21 +1311,32 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
 
       {viewer && !present && liveState !== "gone" && (
         <div className="lm-sendbar" style={S.sendBar} data-lm-ui="">
+          {curQ && (
+            <div style={{ marginBottom: 8 }}>
+              <div style={{ fontSize: 12, color: C.gold, fontWeight: 700, marginBottom: 4 }}>☁ {tx(["Question", "질문", "問題"])}: <span style={{ color: C.ink }}>{curQ.text}</span></div>
+              {(myAns[curQ.id] || []).length > 0 && <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                {(myAns[curQ.id] || []).map((w) => <span key={w} style={{ ...S.chip, display: "inline-flex", alignItems: "center", gap: 4, background: C.goldSoft, borderColor: C.gold, color: C.ink }}>
+                  {w}<button type="button" aria-label="remove" onClick={() => removeAnswer(w)} style={{ border: "none", background: "transparent", cursor: "pointer", color: C.mute, padding: 0, fontSize: 13 }}>×</button></span>)}
+              </div>}
+            </div>
+          )}
           <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
-            <textarea value={quick} rows={Math.min(4, Math.max(1, quick.split("\n").length))} disabled={liveState === "closed"}
+            <textarea value={quick} rows={curQ ? 1 : Math.min(4, Math.max(1, quick.split("\n").length))} disabled={liveState === "closed"}
               onChange={(e) => { setQuick(e.target.value); if (sendState?.kind !== "busy") setSendState(null); }}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); sendQuick(); } }}
-              placeholder={tx(["Write a memo here", "여기에 메모를 적으세요", "在此輸入筆記"])}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); curQ ? sendAnswer() : sendQuick(); } }}
+              placeholder={curQ ? tx(["Your answer (a word or short phrase)", "답을 적으세요 (한 단어나 짧은 말)", "輸入回答（一個詞或短句）"]) : tx(["Write a memo here", "여기에 메모를 적으세요", "在此輸入筆記"])}
               style={S.sendInput} />
-            <button type="button" onClick={sendQuick} disabled={sendState?.kind === "busy" || liveState === "closed"} style={S.sendBtn}>
-              {sendState?.kind === "busy" ? "…" : tx(["Send", "보내기", "送出"])}
+            <button type="button" onClick={curQ ? sendAnswer : sendQuick} disabled={sendState?.kind === "busy" || liveState === "closed"} style={{ ...S.sendBtn, ...(curQ ? { background: C.gold } : null) }}>
+              {sendState?.kind === "busy" ? "…" : curQ ? tx(["Answer", "답 보내기", "送出回答"]) : tx(["Send", "보내기", "送出"])}
             </button>
           </div>
           <div style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 6, flexWrap: "wrap" }}>
-            <input value={nick} maxLength={24} onChange={(e) => setNick(e.target.value)} placeholder={tx(["Nickname (optional)", "가명 (안 써도 됨)", "暱稱（可不填）"])} style={S.nickInput} />
+            {!curQ && <input value={nick} maxLength={24} onChange={(e) => setNick(e.target.value)} placeholder={tx(["Nickname (optional)", "가명 (안 써도 됨)", "暱稱（可不填）"])} style={S.nickInput} />}
             <span style={{ fontSize: 12, flex: 1, minWidth: 120, color: sendState?.kind === "err" ? C.red : sendState?.kind === "ok" ? "#1F7A45" : C.mute }}>
               {sendState?.kind === "err" ? sendState.msg
+                : sendState?.kind === "ok" && sendState.answer ? `✓ ${tx(["Sent — it joins the word cloud in a few seconds", "보냈습니다 — 몇 초 뒤 단어 구름에 더해집니다", "已送出 — 幾秒後加入文字雲"])}`
                 : sendState?.kind === "ok" ? `✓ ${tx(["Sent — on the lecturer’s screen", "보냈습니다 — 강사 화면에 나타납니다", "已送出 — 會顯示在講師畫面"])}`
+                : curQ ? tx(["You can send several answers. Tap × to take one back.", "여러 개 보낼 수 있습니다. ×를 누르면 거둡니다.", "可送出多個回答，點 × 可收回。"])
                 : liveState === "closed" ? tx(["Sharing has ended.", "공유가 끝났습니다.", "分享已結束。"])
                 : mySubNo ? tx(["New memos are added to what you sent.", "새로 적으면 보낸 메모에 더해집니다.", "新筆記會加到已送出的內容。"]) : tx(["Everyone in the lecture sees sent memos. No nickname = anonymous.", "보낸 메모는 모두가 봅니다. 가명을 비우면 ‘익명’.", "送出的筆記大家都看得到。暱稱留空即匿名。"])}
             </span>
@@ -1311,6 +1479,9 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
 
 const SVG_HALF = 20000;
 const S = {
+  tabs: { display: "flex", gap: 6, alignItems: "center", padding: "6px 10px", background: "#F6F8FB", borderBottom: `1px solid ${C.rule}`, overflowX: "auto", flexShrink: 0, scrollbarWidth: "thin" },
+  tab: { flexShrink: 0, border: `1px solid ${C.rule}`, borderRadius: 16, padding: "5px 12px", background: "#fff", color: C.ink2, fontSize: 12.5, fontFamily: FONT, cursor: "pointer", whiteSpace: "nowrap" },
+  tabOn: { background: C.pine, color: "#fff", borderColor: C.pine, fontWeight: 700 },
   sendBar: { flexShrink: 0, background: "#fff", borderTop: `1px solid ${C.rule}`, padding: "10px 12px calc(10px + env(safe-area-inset-bottom))", boxShadow: "0 -4px 14px rgba(22,32,42,.08)", zIndex: 25 },
   sendInput: { flex: 1, minWidth: 0, border: `1.5px solid ${C.sage}`, borderRadius: 12, padding: "10px 12px", fontSize: 16, fontFamily: FONT, lineHeight: 1.4, resize: "none", boxSizing: "border-box", background: "#FCFEFF", color: C.ink },
   sendBtn: { flexShrink: 0, height: 46, padding: "0 20px", border: "none", borderRadius: 12, background: C.pine, color: "#fff", fontSize: 16, fontWeight: 700, fontFamily: FONT, cursor: "pointer" },

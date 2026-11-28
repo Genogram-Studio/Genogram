@@ -8236,8 +8236,10 @@ const lectureLive = {
   submit: (room, cid, name, doc) => livePost({ action: "submit", room, cid, name, doc }),
   unsubmit: (room, cid) => livePost({ action: "unsubmit", room, cid }),
   remove: (room, token, no) => livePost({ action: "remove", room, token, no }),
-  poll: async (room, after, sa) => {
-    const r = await fetch(`${LIVE_FN}?room=${encodeURIComponent(room)}&after=${after || 0}${sa == null ? "" : `&sa=${sa}`}`, { cache: "no-store" });
+  answer: (room, cid, qid, text) => livePost({ action: "answer", room, cid, qid, text }),
+  unanswer: (room, cid, qid, text) => livePost({ action: "unanswer", room, cid, qid, text }),
+  poll: async (room, after, sa, aa) => {
+    const r = await fetch(`${LIVE_FN}?room=${encodeURIComponent(room)}&after=${after || 0}${sa == null ? "" : `&sa=${sa}`}${aa == null ? "" : `&aa=${aa}`}`, { cache: "no-store" });
     if (!r.ok) throw new Error("poll " + r.status);
     return r.json();
   },

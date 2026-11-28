@@ -50,17 +50,35 @@ function cleanSub(doc) {
   }));
   return { cards, links: links.filter((l) => ids.has(l.a) || ids.has(l.b)), ink };
 }
-async function updateSubs(store, room, update) {
+async function updateSubs(store, room, update, key = SUBS(room), empty = { sv: 0, next: 1, items: {} }) {
   for (let i = 0; i < 8; i++) {
-    const prev = await store.getWithMetadata(SUBS(room), { type: "json" });
-    const cur = prev?.data && typeof prev.data === "object" ? prev.data : { sv: 0, next: 1, items: {} };
+    const prev = await store.getWithMetadata(key, { type: "json" });
+    const cur = prev?.data && typeof prev.data === "object" ? prev.data : empty;
     const next = update(cur);
     if (next === cur) return cur;
-    const r = await store.setJSON(SUBS(room), next, prev ? { onlyIfMatch: prev.etag } : { onlyIfNew: true });
+    const r = await store.setJSON(key, next, prev ? { onlyIfMatch: prev.etag } : { onlyIfNew: true });
     if (r?.modified !== false) return next;
     await new Promise((res) => setTimeout(res, 40 + Math.random() * 120));
   }
   const e = new Error("busy"); e.name = "SubsConflict"; throw e;
+}
+/* 단어 구름 답 — `answers-${room}`: { av, q: { 질문id: { cid: [단어, …] } } }
+   한 사람이 한 질문에 여러 단어를 낼 수 있고(최대 10개), 같은 사람이 같은 단어를 또 내면 한 번으로 친다.
+   보는 쪽에는 사람 정보 없이 '단어별 낸 사람 수'와 참여 인원만 돌려준다. */
+const ANS = (room) => `answers-${room}`;
+const MAX_ANS_PER_PERSON = 10, MAX_ANS_LEN = 40, MAX_QUESTIONS = 50;
+const QID_RE = /^[A-Za-z0-9_-]{4,40}$/;
+const cleanAnswer = (v) => String(v || "").replace(/[\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, MAX_ANS_LEN);
+const answerKey = (w) => w.normalize("NFC").toLowerCase();
+function tallyAnswers(ans) {
+  const out = {};
+  for (const [qid, byCid] of Object.entries(ans?.q || {})) {
+    const counts = new Map(), label = new Map();
+    for (const words of Object.values(byCid)) for (const w of new Set(words.map(answerKey))) counts.set(w, (counts.get(w) || 0) + 1);
+    for (const words of Object.values(byCid)) for (const w of words) if (!label.has(answerKey(w))) label.set(answerKey(w), w);
+    out[qid] = { people: Object.keys(byCid).length, words: [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 200).map(([k, c]) => [label.get(k), c]) };
+  }
+  return out;
 }
 const publicSubs = (subs) => Object.values(subs?.items || {}).sort((a, b) => a.no - b.no).map(({ cid, ...rest }) => rest);
 const expired = (data) => !data || data.closed || Date.now() - (data.at || 0) > TTL_MS;
@@ -90,6 +108,14 @@ export default async (request) => {
       out.sv = subs?.sv || 0;
       if (out.sv > sa) out.subs = publicSubs(subs);
     }
+    /* aa: 보는 쪽이 가진 '단어 구름 답' 판 번호 */
+    if (url.searchParams.has("aa")) {
+      const aa = Number(url.searchParams.get("aa")) || 0;
+      let ans = null;
+      try { ans = await store.get(ANS(room), { type: "json" }); } catch (e) { console.error("answers get", e); }
+      out.av = ans?.av || 0;
+      if (out.av > aa) out.answers = tallyAnswers(ans);
+    }
     return reply(200, out);
   }
   if (request.method !== "POST") return reply(405, { error: "GET or POST only" });
@@ -115,6 +141,44 @@ export default async (request) => {
       } catch (e) { console.error("open", e); return reply(502, { error: "storage write failed" }); }
     }
     return reply(503, { error: "could not allocate a room" });
+  }
+
+  /* ── 단어 구름 답 — 방 코드와 보낸 사람의 cid로 ── */
+  if (body.action === "answer" || body.action === "unanswer") {
+    const room = String(body.room || "").toLowerCase(), cid = String(body.cid || ""), qid = String(body.qid || "");
+    const word = cleanAnswer(body.text);
+    if (!ROOM_RE.test(room) || !/^[A-Za-z0-9-]{16,64}$/.test(cid) || !QID_RE.test(qid)) return reply(400, { error: "bad request" });
+    if (body.action === "answer" && !word) return reply(400, { error: "empty" });
+    let data;
+    try { data = await store.get(room, { type: "json" }); } catch (e) { console.error("get", e); return reply(502, { error: "storage read failed" }); }
+    if (!data) return reply(404, { error: "gone" });
+    if (expired(data)) return reply(410, { error: "closed" });
+    try {
+      let mine = 0;
+      const ans = await updateSubs(store, room, (cur) => {
+        const q = { ...(cur.q || {}) };
+        if (!q[qid] && Object.keys(q).length >= MAX_QUESTIONS) { const e = new Error("full"); e.name = "SubsFull"; throw e; }
+        const byCid = { ...(q[qid] || {}) }, list = [...(byCid[cid] || [])];
+        if (body.action === "unanswer") {
+          const i = list.map(answerKey).lastIndexOf(answerKey(word || list[list.length - 1] || ""));
+          if (i < 0) return cur;
+          list.splice(i, 1);
+        } else {
+          if (list.map(answerKey).includes(answerKey(word))) { mine = list.length; return cur; }
+          if (list.length >= MAX_ANS_PER_PERSON) { const e = new Error("many"); e.name = "TooMany"; throw e; }
+          list.push(word);
+        }
+        mine = list.length;
+        if (list.length) byCid[cid] = list; else delete byCid[cid];
+        q[qid] = byCid;
+        return { ...cur, av: (cur.av || 0) + 1, q };
+      }, ANS(room), { av: 0, q: {} });
+      return reply(200, { ok: true, av: ans.av || 0, mine });
+    } catch (e) {
+      if (e.name === "TooMany") return reply(409, { error: "too many answers" });
+      if (e.name === "SubsFull") return reply(409, { error: "too many questions" });
+      console.error("answer", e); return reply(503, { error: "busy, try again" });
+    }
   }
 
   /* ── 보낸 메모 — 방 코드와 보낸 사람의 cid로 ── */
@@ -167,6 +231,7 @@ export default async (request) => {
     try {
       await store.setJSON(room, { ...data, doc: null, closed: true, at: Date.now() });
       await store.delete(SUBS(room));
+      await store.delete(ANS(room));
     } catch (e) { console.error("close", e); return reply(502, { error: "storage write failed" }); }
     return reply(200, { ok: true, closed: true });
   }
