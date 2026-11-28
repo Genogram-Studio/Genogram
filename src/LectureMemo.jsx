@@ -281,7 +281,14 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
   /* 화면에 그릴 전체 — 보는 사람은 강사 메모(고칠 수 없음) 위에 자기 메모를 얹는다 */
   /* 겹쳐 보는 보낸 메모 — 번호를 붙여 이름이 겹치지 않게 하고, 고칠 수 없게(ro) 한다 */
   const peekSubs = useMemo(() => subs.filter((x) => peek.includes(x.no)), [subs, peek]);
-  const peekCards = useMemo(() => peekSubs.flatMap((x) => x.cards.map((c) => ({ ...c, id: `s${x.no}-${c.id}`, ro: true, peekNo: x.no }))), [peekSubs]);
+  const cachedTr = (text) => {
+    const t = String(text || "").trim(), tr = {};
+    for (const l of MEMO_LANGS) { const k = `${l.id}\u0001${t}`; if (TR_CACHE.has(k)) tr[l.id] = { key: k, text: TR_CACHE.get(k) }; }
+    return tr;
+  };
+  const peekCards = useMemo(() => peekSubs.flatMap((x) => x.cards.map((c) => ({ ...c, id: `s${x.no}-${c.id}`, ro: true, peekNo: x.no, tr: cachedTr(c.text) }))),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [peekSubs, tick]);
   const peekLinks = useMemo(() => peekSubs.flatMap((x) => x.links.map((l) => ({ ...l, id: `s${x.no}-${l.id}`, a: x.cards.some((c) => c.id === l.a) ? `s${x.no}-${l.a}` : l.a, b: x.cards.some((c) => c.id === l.b) ? `s${x.no}-${l.b}` : l.b }))), [peekSubs]);
   const peekInk = useMemo(() => peekSubs.flatMap((x) => x.ink.map((st) => ({ ...st, id: `s${x.no}-${st.id}` }))), [peekSubs]);
   const hostCards = useMemo(() => [...(viewer && host ? host.cards.map((c) => ({ ...c, ro: true })) : []), ...peekCards], [viewer, host, peekCards]);
@@ -357,6 +364,16 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
         wanted.push({ key, text, src, lang });
       }
     }
+    /* 강사 화면: 사람들이 보낸 메모(자기 언어로 쓴 것)도 강사가 켠 언어로 번역해 둔다 — 문서에는 넣지 않고 TR_CACHE에만 */
+    if (!viewer) for (const x of subs) for (const card of x.cards) {
+      const text = String(card.text || "").trim(); if (!text) continue;
+      const src = detectMemoLang(text);
+      for (const lang of targetsOf(card)) {
+        const key = keyOf(lang, text);
+        if (TR_CACHE.has(key) || inflight.current.has(key) || failed.current.has(key)) continue;
+        wanted.push({ key, text, src, lang });
+      }
+    }
     if (fills.length) {
       apply((d) => ({ ...d, cards: d.cards.map((c) => {
         const mine = fills.filter((f) => f[0] === c.id); if (!mine.length) return c;
@@ -375,7 +392,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     });
     if (wanted.length) setTick((t) => t + 1);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [doc.cards, doc.show, translate, tick, editing?.id]);
+  }, [doc.cards, doc.show, translate, tick, editing?.id, subs]);
 
   const retry = (key) => { failed.current.delete(key); setTick((t) => t + 1); };
 
@@ -772,6 +789,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
     const ink = x.ink.map((st) => ({ ...st, id: uid(), pts: st.pts.map((p) => [p[0] + dx, p[1] + dy, p[2]]) }));
     apply((d) => ({ ...d, cards: [...d.cards, ...cards], links: [...d.links, ...links], ink: [...d.ink, ...ink] }));
     setNeedFit(true);
+    setPeek((p) => p.filter((n) => n !== x.no));          // 가져온 뒤에는 겹쳐 보기를 꺼서 같은 상자가 두 번 보이지 않게
     flash(tx(["Added to your memo.", "내 메모에 가져왔습니다.", "已加入我的筆記。"]));
   };
   const removeSub = async (x) => {
@@ -1021,7 +1039,8 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
 
           {cardsToDraw.map((c) => {
             const isSel = sel?.kind === "card" && sel.id === c.id, isEdit = editing?.id === c.id;
-            const lines = (translate || c.ro) && c.text.trim() && !isEdit ? targetsOf(c).filter((lang) => !c.ro || c.tr?.[lang]?.text) : [];
+            const liveTr = !c.ro || (c.peekNo && translate);      // 강사 화면에서 겹쳐 본 보낸 메모도 번역을 기다린다
+            const lines = (translate || c.ro) && c.text.trim() && !isEdit ? targetsOf(c).filter((lang) => liveTr || c.tr?.[lang]?.text) : [];
             /* 번역이 붙으면 원문은 강사 설정대로(작게·보통·숨김), 번역은 크게 */
             const srcMode = lines.length ? ((c.ro && !c.peekNo ? host?.src : viewer ? "normal" : doc.src) || "small") : "normal";
             const trSize = srcMode === "normal" ? Math.round(c.size * 0.8) : c.size;
@@ -1054,8 +1073,8 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                   <div style={srcMode === "hide" ? { display: "grid", gap: 6 } : { marginTop: 6, borderTop: `1px solid ${C.rule}`, paddingTop: 5, display: "grid", gap: srcMode === "small" ? 6 : 4 }}>
                     {lines.map((lang) => {
                       const key = keyOf(lang, c.text.trim()), entry = c.tr?.[lang];
-                      const ok = entry?.key === key, bad = !ok && !c.ro && failed.current.has(key);
-                      if (c.ro && !ok && !entry?.text) return null;
+                      const ok = entry?.key === key, bad = !ok && liveTr && failed.current.has(key);
+                      if (!liveTr && !ok && !entry?.text) return null;
                       return (
                         <div key={lang} style={{ display: "flex", gap: 7, alignItems: "baseline", fontSize: trSize, fontWeight: srcMode === "normal" ? 400 : 600, lineHeight: lang === "th" || lang === "km" ? 1.65 : 1.4 }}>
                           <span style={S.tag}>{LANG_BY_ID[lang].tag}</span>
@@ -1203,7 +1222,13 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                   {!viewer && <button type="button" style={{ ...S.small, color: C.red }} title={tx(["Remove", "내리기", "移除"])} onClick={() => removeSub(x)}>🗑</button>}
                 </div>
                 {viewer && mySubNo === x.no && <button type="button" style={{ ...S.small, color: C.red, alignSelf: "flex-start" }} onClick={unsendMine}>{tx(["Take back", "보낸 메모 거두기", "收回"])}</button>}
-                {x.cards.slice(0, 8).map((c) => <div key={c.id} style={{ fontSize: viewer ? 13.5 : 15.5, color: c.color || C.ink2, whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.45, borderLeft: `3px solid ${c.color || C.sage}`, paddingLeft: 7 }}>{c.text}</div>)}
+                {x.cards.slice(0, 8).map((c) => {
+                  const trs = !viewer && translate ? targetsOf(c).map((l) => [l, TR_CACHE.get(keyOf(l, String(c.text || "").trim()))]).filter((p) => p[1]) : [];
+                  return <div key={c.id} style={{ borderLeft: `3px solid ${c.color || C.sage}`, paddingLeft: 7, display: "grid", gap: 2 }}>
+                    <div style={{ fontSize: trs.length ? 12.5 : viewer ? 13.5 : 15.5, color: trs.length ? C.mute : c.color || C.ink2, whiteSpace: "pre-wrap", wordBreak: "break-word", lineHeight: 1.45 }}>{c.text}</div>
+                    {trs.map(([l, t]) => <div key={l} style={{ fontSize: 15, fontWeight: 600, color: C.ink, lineHeight: 1.45, wordBreak: "break-word" }}><span style={{ ...S.tag, marginRight: 6 }}>{LANG_BY_ID[l].tag}</span>{t}</div>)}
+                  </div>;
+                })}
                 {(x.cards.length > 8 || x.ink.length > 0) && <div style={{ fontSize: 11, color: C.mute }}>{x.cards.length > 8 ? `+${x.cards.length - 8} ` : ""}{x.ink.length ? `✎ ${tx(["pen", "필기", "手寫"])} ${x.ink.length}` : ""}</div>}
               </div>
             )) : <div style={{ fontSize: 12.5, color: C.mute }}>{tx(["No memos sent yet.", "아직 보낸 메모가 없습니다.", "尚無送出的筆記。"])}</div>}
