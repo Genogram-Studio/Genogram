@@ -1,0 +1,4 @@
+node_modules/
+dist-lite/
+dist-full/
+.netlify/
