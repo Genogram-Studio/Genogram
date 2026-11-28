@@ -59,7 +59,7 @@ export function detectMemoLang(text) {
 }
 
 export function emptyMemo() {
-  return { kind: "lecture-memo", version: 1, id: uid(), title: "", cards: [], links: [], ink: [], show: { ...DEFAULT_SHOW }, savedAt: "" };
+  return { kind: "lecture-memo", version: 1, id: uid(), title: "", cards: [], links: [], ink: [], show: { ...DEFAULT_SHOW }, src: "small", savedAt: "" };
 }
 export function normalizeMemo(d) {
   if (!d || typeof d !== "object") return emptyMemo();
@@ -70,6 +70,8 @@ export function normalizeMemo(d) {
     links: Array.isArray(d.links) ? d.links.filter((l) => l && l.a && l.b) : [],
     ink: Array.isArray(d.ink) ? d.ink.filter((s) => s && Array.isArray(s.pts)) : [],
     show: { ...DEFAULT_SHOW, ...(d.show || {}) },
+    /* 원문(내가 친 글) 보이기: small(작게, 기본) · normal(보통) · hide(숨김) — 번역이 붙는 상자에만 적용 */
+    src: ["small", "normal", "hide"].includes(d.src) ? d.src : "small",
   };
 }
 const hasContent = (d) => !!(d.title || d.cards.length || d.ink.length);
@@ -116,7 +118,7 @@ function loadViewerHost(room) {
 }
 /* 공유로 내보내는 내용 — 화면 상태(선택 등)는 빼고 그림과 번역만 */
 const publicDoc = (d) => ({
-  title: d.title, show: d.show, links: d.links, ink: d.ink,
+  title: d.title, show: d.show, src: d.src, links: d.links, ink: d.ink,
   cards: d.cards.map(({ id, x, y, w, size, color, text, tr, from }) => ({ id, x, y, w, size, color, text, tr, ...(from ? { from } : {}) })),
 });
 let SHARE = null;
@@ -937,7 +939,17 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                   style={{ ...S.chip, ...(doc.show[l.id] ? S.chipOn : null) }}>{l.label}</button>
               ))}
             </div>
-          ) : (
+          ) : null}
+          {!viewer && translate && (
+            <div style={S.group} title={tx(["How the text you typed is shown when a translation is attached", "번역이 붙을 때 내가 친 글(원문)을 어떻게 보일지", "附上翻譯時，原文如何顯示"])}>
+              <span style={S.groupLabel}>{tx(["Original", "원문", "原文"])}</span>
+              {[["small", tx(["Small", "작게", "小"])], ["normal", tx(["Normal", "보통", "一般"])], ["hide", tx(["Hide", "숨김", "隱藏"])]].map(([id, label]) => (
+                <button type="button" key={id} aria-pressed={doc.src === id} onClick={() => apply((d) => ({ ...d, src: id }))}
+                  style={{ ...S.chip, ...(doc.src === id ? S.chipOn : null) }}>{label}</button>
+              ))}
+            </div>
+          )}
+          {viewer || translate ? null : (
             <div style={{ ...S.group, borderStyle: "dashed", color: C.faint, fontSize: 12, padding: "0 10px" }}>
               🌐 {tx(["Translation is in the interpreter edition", "번역은 통역판에서 쓸 수 있습니다", "翻譯功能在口譯版中提供"])}
             </div>
@@ -973,6 +985,9 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
           {cardsToDraw.map((c) => {
             const isSel = sel?.kind === "card" && sel.id === c.id, isEdit = editing?.id === c.id;
             const lines = (translate || c.ro) && c.text.trim() && !isEdit ? targetsOf(c).filter((lang) => !c.ro || c.tr?.[lang]?.text) : [];
+            /* 번역이 붙으면 원문은 강사 설정대로(작게·보통·숨김), 번역은 크게 */
+            const srcMode = lines.length ? ((c.ro && !c.peekNo ? host?.src : viewer ? "normal" : doc.src) || "small") : "normal";
+            const trSize = srcMode === "normal" ? Math.round(c.size * 0.8) : c.size;
             return (
               <div key={c.id} data-card-id={c.id} ref={(el) => { if (el) cardEls.current[c.id] = el; else delete cardEls.current[c.id]; }}
                 className="lm-card"
@@ -984,11 +999,13 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                     placeholder={tx(["Type here (Korean, English, …)", "여기에 적으세요", "在此輸入"])}
                     onChange={(e) => { const value = e.target.value; if (editingRef.current) editingRef.current = { ...editingRef.current, value }; setEditing((ed) => (ed ? { ...ed, value } : ed)); }}
                     onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); commitEdit(); } if (e.key === "Escape") { e.preventDefault(); commitEdit(); } }}
-                    style={{ ...S.textarea, fontSize: c.size, color: c.color }} />
+                    style={{ ...S.textarea, fontSize: Math.min(c.size, 16), color: c.color }} />
                 ) : (
                   <>
                     {(c.peekNo || c.from) && <div style={S.fromTag}>✎ {c.peekNo ? subName(subs.find((x) => x.no === c.peekNo) || { no: c.peekNo }) : c.from}</div>}
-                    <div style={{ fontSize: c.size, fontWeight: 600, color: c.color, whiteSpace: "pre-wrap", lineHeight: 1.4, wordBreak: "break-word" }}>{c.text}</div>
+                    {srcMode !== "hide" && <div style={srcMode === "small"
+                      ? { fontSize: Math.max(11, Math.round(c.size * 0.6)), fontWeight: 500, color: C.mute, whiteSpace: "pre-wrap", lineHeight: 1.35, wordBreak: "break-word" }
+                      : { fontSize: c.size, fontWeight: 600, color: c.color, whiteSpace: "pre-wrap", lineHeight: 1.4, wordBreak: "break-word" }}>{c.text}</div>}
                   </>
                 )}
                 {isEdit && (
@@ -997,15 +1014,15 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                   </div>
                 )}
                 {lines.length > 0 && (
-                  <div style={{ marginTop: 6, borderTop: `1px solid ${C.rule}`, paddingTop: 5, display: "grid", gap: 4 }}>
+                  <div style={srcMode === "hide" ? { display: "grid", gap: 6 } : { marginTop: 6, borderTop: `1px solid ${C.rule}`, paddingTop: 5, display: "grid", gap: srcMode === "small" ? 6 : 4 }}>
                     {lines.map((lang) => {
                       const key = keyOf(lang, c.text.trim()), entry = c.tr?.[lang];
                       const ok = entry?.key === key, bad = !ok && !c.ro && failed.current.has(key);
                       if (c.ro && !ok && !entry?.text) return null;
                       return (
-                        <div key={lang} style={{ display: "flex", gap: 7, alignItems: "baseline", fontSize: Math.round(c.size * 0.8), lineHeight: lang === "th" || lang === "km" ? 1.65 : 1.4 }}>
+                        <div key={lang} style={{ display: "flex", gap: 7, alignItems: "baseline", fontSize: trSize, fontWeight: srcMode === "normal" ? 400 : 600, lineHeight: lang === "th" || lang === "km" ? 1.65 : 1.4 }}>
                           <span style={S.tag}>{LANG_BY_ID[lang].tag}</span>
-                          {ok ? <span style={{ color: C.ink2, whiteSpace: "pre-wrap", wordBreak: "break-word", flex: 1 }}>{entry.text}</span>
+                          {ok ? <span style={{ color: srcMode === "normal" ? C.ink2 : c.color, whiteSpace: "pre-wrap", wordBreak: "break-word", flex: 1 }}>{entry.text}</span>
                             : bad ? <span style={{ color: C.red, fontSize: 12 }}>{tx(["Translation failed", "번역 실패", "翻譯失敗"])} <button type="button" data-lm-ui="" style={S.small} onClick={() => retry(key)}>↻ {tx(["Retry", "다시", "重試"])}</button></span>
                             : <span className="lm-wait" style={{ color: C.faint }}>{entry?.text ? <span style={{ opacity: 0.55 }}>{entry.text} </span> : null}…</span>}
                         </div>
@@ -1222,7 +1239,7 @@ const S = {
     backgroundImage: `radial-gradient(${C.grid} 1.2px, transparent 1.2px)`, backgroundSize: "22px 22px", userSelect: "none", WebkitUserSelect: "none" },
   svg: { position: "absolute", left: -SVG_HALF, top: -SVG_HALF, width: SVG_HALF * 2, height: SVG_HALF * 2, overflow: "visible", pointerEvents: "none" },
   card: { position: "absolute", background: "#fff", border: "1px solid #C9D6E3", borderLeft: "5px solid", borderRadius: 10, padding: "9px 12px 10px", boxShadow: "0 2px 8px rgba(22,32,42,.08)", cursor: "grab", boxSizing: "border-box" },
-  textarea: { width: "100%", border: `1px solid ${C.sage}`, borderRadius: 6, padding: "6px 8px", fontFamily: FONT, fontWeight: 600, lineHeight: 1.4, resize: "vertical", boxSizing: "border-box", background: "#FCFEFF", userSelect: "text", WebkitUserSelect: "text" },
+  textarea: { width: "100%", border: `1px solid ${C.sage}`, borderRadius: 6, padding: "6px 8px", fontFamily: FONT, fontWeight: 500, lineHeight: 1.4, resize: "vertical", boxSizing: "border-box", background: "#FCFEFF", userSelect: "text", WebkitUserSelect: "text" },
   tag: { flexShrink: 0, minWidth: 22, textAlign: "center", fontSize: 10.5, fontWeight: 700, color: C.sage, background: C.sageSoft, borderRadius: 5, padding: "1px 5px", lineHeight: 1.5 },
   small: { border: `1px solid ${C.rule}`, borderRadius: 7, background: "#fff", color: C.ink2, padding: "4px 8px", fontSize: 12.5, fontFamily: FONT, cursor: "pointer", whiteSpace: "nowrap" },
   float: { position: "absolute", display: "flex", gap: 4, padding: 4, background: "#fff", border: `1px solid ${C.rule}`, borderRadius: 10, boxShadow: "0 6px 18px rgba(22,32,42,.16)", zIndex: 5 },
