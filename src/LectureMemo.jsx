@@ -131,7 +131,7 @@ function downloadMemo(d) {
 
 /* role: "host"(강사 — 쓰고 공유한다) | "viewer"(QR로 들어온 사람 — 강사 메모를 보면서 자기 메모를 더하고 저장한다)
    liveApi: 실시간 공유 함수(통역판에서만 넘어온다). 기본판에서는 null이라 공유 단추가 없다. */
-export default function LectureMemo({ li = 1, storage = null, translate = null, flash = () => {}, role = "host", room = null, liveApi = null }) {
+export default function LectureMemo({ li = 1, storage = null, translate = null, flash = () => {}, role = "host", room = null, liveApi = null, projector = false }) {
   const tx = (v) => (li < BASE_LANG_COUNT ? v[li] ?? v[0] : packText(v, li) ?? v[0]);
   const viewer = role === "viewer";
 
@@ -163,7 +163,8 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
   const [sizes, setSizes] = useState({});                 // 상자의 실제 크기(연결선·맞춤용)
   const [index, setIndex] = useState([]);                 // 저장된 강의 메모 목록
   const [drawer, setDrawer] = useState(false);
-  const [present, setPresent] = useState(false);
+  /* projector: 발표 화면(청중용) — 도구 없이 강사 메모(번역)만 크게. 강사가 치는 글은 '완료' 전까지 보이지 않는다 */
+  const [present, setPresent] = useState(!!projector);
   const [needFit, setNeedFit] = useState(false);
   const [tick, setTick] = useState(0);                    // 번역 진행 상태가 바뀔 때 다시 그린다
   const boardRef = useRef(null), rootRef = useRef(null), fileRef = useRef(null);
@@ -998,7 +999,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                   <textarea data-lm-ui="" autoFocus value={editing.value} rows={Math.max(2, editing.value.split("\n").length)}
                     placeholder={tx(["Type here (Korean, English, …)", "여기에 적으세요", "在此輸入"])}
                     onChange={(e) => { const value = e.target.value; if (editingRef.current) editingRef.current = { ...editingRef.current, value }; setEditing((ed) => (ed ? { ...ed, value } : ed)); }}
-                    onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); commitEdit(); } if (e.key === "Escape") { e.preventDefault(); commitEdit(); } }}
+                    onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); commitEdit(); } if (e.key === "Escape") { e.preventDefault(); commitEdit(); } }}
                     style={{ ...S.textarea, fontSize: Math.min(c.size, 16), color: c.color }} />
                 ) : (
                   <>
@@ -1079,7 +1080,12 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
           </div>
         )}
 
-        {present && (
+        {projector && (
+          <button type="button" data-lm-ui="" className="lm-fs" title={tx(["Full screen", "전체 화면", "全螢幕"])}
+            onClick={() => { const el = document.documentElement; try { (document.fullscreenElement ? document.exitFullscreen() : (el.requestFullscreen || el.webkitRequestFullscreen).call(el))?.catch?.(() => {}); } catch {} }}
+            style={{ ...S.tool, position: "absolute", right: 10, bottom: 10, zIndex: 6, background: "rgba(255,255,255,.9)", border: `1px solid ${C.rule}` }}>⛶</button>
+        )}
+        {present && !projector && (
           <div data-lm-ui="" style={S.presentBar}>
             {[["select", "↖"], ["text", "▭"], ["pen", "✎"], ["hi", "▮"], ["erase", "⌫"]].map(([id, icon]) => (
               <button type="button" key={id} aria-pressed={mode === id} onClick={() => { if (editing) commitEdit(); setMode(id); }} style={{ ...S.tool, ...(mode === id ? S.toolOn : null) }}>{icon}</button>
@@ -1096,7 +1102,7 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
           <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
             <textarea value={quick} rows={Math.min(4, Math.max(1, quick.split("\n").length))} disabled={liveState === "closed"}
               onChange={(e) => { setQuick(e.target.value); if (sendState?.kind !== "busy") setSendState(null); }}
-              onKeyDown={(e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); sendQuick(); } }}
+              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && e.keyCode !== 229) { e.preventDefault(); sendQuick(); } }}
               placeholder={tx(["Write a memo here", "여기에 메모를 적으세요", "在此輸入筆記"])}
               style={S.sendInput} />
             <button type="button" onClick={sendQuick} disabled={sendState?.kind === "busy" || liveState === "closed"} style={S.sendBtn}>
@@ -1172,6 +1178,15 @@ export default function LectureMemo({ li = 1, storage = null, translate = null, 
                 : shareStatus.error ? tx(["Connection problem — retrying…", "연결이 불안정합니다 — 다시 보내는 중…", "連線不穩 — 正在重試…"])
                 : shareStatus.at ? `✓ ${tx(["Sent", "보냄", "已傳送"])} · ${Math.max(0, Math.round((Date.now() - shareStatus.at) / 1000))}${tx(["s ago", "초 전", "秒前"])}`
                 : tx(["Preparing…", "준비 중…", "準備中…"])}
+            </div>
+            <button type="button" style={{ ...S.wide, fontWeight: 700, color: C.pine, borderColor: C.sage, background: C.sageSoft }}
+              onClick={() => window.open(`${shareUrl}&view=screen`, "lecture-screen", "popup,width=1280,height=800")}>
+              🖥 {tx(["Open the audience screen (new window)", "청중용 발표 화면 열기 (새 창)", "開啟聽眾畫面（新視窗）"])}
+            </button>
+            <div style={{ fontSize: 11.5, color: C.mute, lineHeight: 1.5, margin: "0 2px 12px" }}>
+              {tx(["Move that window to the projector (extended display). The audience sees only finished boxes and translations — not what you are typing.",
+                "그 창을 프로젝터 화면(확장 모니터)으로 옮기세요. 청중에게는 완성된 상자와 번역만 보이고, 지금 치는 글은 보이지 않습니다.",
+                "把該視窗移到投影畫面（延伸螢幕）。聽眾只會看到完成的筆記框與翻譯，看不到你正在輸入的文字。"])}
             </div>
             <div style={{ display: "flex", gap: 8, justifyContent: "space-between" }}>
               <button type="button" style={{ ...S.small, color: C.red }} onClick={stopShare}>{tx(["End sharing", "공유 끝내기", "結束分享"])}</button>
@@ -1255,6 +1270,7 @@ const CSS = `
 .lm-root button:focus:not(:focus-visible){outline:none}
 .lm-root button[aria-pressed="true"].lm-chip{font-weight:700}
 .lm-qr svg{width:100%;height:100%;display:block}
+.lm-fs{opacity:.15;transition:opacity .2s}.lm-fs:hover{opacity:1}
 .lm-card:hover{box-shadow:0 4px 14px rgba(22,32,42,.14)}
 .lm-wait{animation:lmPulse 1.2s ease-in-out infinite}
 @keyframes lmPulse{0%,100%{opacity:.4}50%{opacity:1}}

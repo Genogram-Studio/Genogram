@@ -7992,7 +7992,7 @@ function AppInner() {
             {screen === "analysis" && <AnalysisScreen doc={doc} setDoc={setDoc} li={li} onBackToDraw={() => setScreen("draw")} />}
           {screen === "ref" && <RefScreen li={li} />}
           {screen === "lecture" && <LectureMemo key="host" li={li} storage={storage} translate={HAS_AI ? lectureTranslate : null} liveApi={HAS_AI ? lectureLive : null} flash={flash} />}
-          {HAS_AI && screen === "liveview" && liveRoom && <LectureMemo key="viewer" role="viewer" room={liveRoom} li={li} storage={storage} liveApi={lectureLive} flash={flash} />}
+          {HAS_AI && screen === "liveview" && liveRoom && <LectureMemo key="viewer" role="viewer" room={liveRoom} projector={(() => { try { return new URLSearchParams(location.search).get("view") === "screen"; } catch { return false; } })()} li={li} storage={storage} liveApi={lectureLive} flash={flash} />}
         </div>
 
         <aside className="gs-language-dock" aria-label={tr(["Translation and interpretation", "번역·통역 고정칸", "翻譯與口譯"], li)} style={!(HAS_AI && screen === "draw" && langTab && langDocked) ? { display: "contents" } : undefined}>
