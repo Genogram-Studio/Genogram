@@ -7,7 +7,7 @@ const end=source.indexOf('  /* 저장하지 않은 작업',start);
 const writes=[],alerts=[],confirms=[],records=new Map();let patched=0,dialog=false,exitScreen=null,picks=0;
 const handle={name:'case.genogram.json'};
 const ctx={doc:{title:'Case',people:[]},cases:[],Blob,currentTargetRef:{current:{kind:'file',handle}},
-  patchDoc:d=>{patched++;ctx.doc=d;},flash:()=>{},t:x=>x,tr:x=>x[1],li:1,uid:()=>`case-${++ctx.sequence}`,sequence:0,
+  patchDoc:d=>{patched++;ctx.doc=d;},flash:()=>{},t:x=>x,tr:x=>x[1],li:1,uiLi:1,uid:()=>`case-${++ctx.sequence}`,sequence:0,
   storage:{set:async(k,v)=>records.set(k,v)},setCases:c=>{ctx.cases=c;},writeCaseHandle:async(h,b)=>writes.push({h,text:await b.text()}),
   window:{confirm:m=>{confirms.push(m);return ctx.accept;},alert:m=>alerts.push(m),showSaveFilePicker:async()=>{picks++;return handle;}},
   accept:false,download:()=>{},setFileMenuOpen:()=>{},setSaveAsMode:()=>{},setExitAfterSave:()=>{},

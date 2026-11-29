@@ -3178,7 +3178,7 @@ function docBounds(doc, opts = {}) {
 }
 
 /* ══ editor ═════════════════════════════════════════════════════ */
-function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadCase, deleteCase, flash, undo, redo, canUndo, canRedo, templateRef, panelRef, noteBridge, toolHidden }) {
+function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpenFile, loadCase, deleteCase, flash, undo, redo, canUndo, canRedo, templateRef, panelRef, noteBridge, toolHidden }) {
   const [view, setView] = useState({ x: 460, y: 150, k: 0.85 });
   const [mode, setMode] = useState("select");
   /* 덧쓰기 — 펜 모드, 색, 굵기, 형광펜 여부, 지우개 */
@@ -4594,7 +4594,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
                 <rect x={mqBox.x} y={mqBox.y} width={mqBox.w} height={mqBox.h} fill={T.gold} fillOpacity={0.08}
                   stroke={T.gold} strokeWidth={1.4} strokeDasharray="5 4" pointerEvents="none" />
               )}
-              <Layers doc={doc} li={li} detail={detail} sel={sel} showStory={showStory} showTL={showTL} vis={vis} msel={msel}
+              <Layers doc={doc} li={docLi} detail={detail} sel={sel} showStory={showStory} showTL={showTL} vis={vis} msel={msel}
                 tlg={tlg} tlgScale={tlgScale} tlgWin={tlgWin} stdInset={stdInset} hhDraft={hhDraft} pending={pending}
                 onMove={moveTlg} viewK={view.k}
                 onCardMove={onCardMove} onCardSplit={onCardSplit} onCardEdit={onCardEdit}
@@ -7642,7 +7642,13 @@ export default function App() {
 
 function AppInner() {
   const [li, setLi] = useState(()=>{try{const i=langIndexOf(localStorage.getItem('gs:lang')||'');if(i>=0)return i;const n=Number(localStorage.getItem('gs:language')??1);return Number.isInteger(n)&&n>=0&&n<BASE_LANG_COUNT?n:1;}catch{return 1;}});
-  useEffect(()=>{const L=LANGS[li]||LANGS[1];document.documentElement.lang=L.htmlLang;document.documentElement.dataset.ui=L.id;try{localStorage.setItem('gs:lang',L.id);localStorage.setItem('gs:language',li<BASE_LANG_COUNT?li:0);}catch{}},[li]);
+  /* 메뉴 언어 — 가계도(상담 내용·인쇄)의 언어와 따로 고른다. 비워 두면(-1) 가계도 언어를 따른다.
+     예: 중국어로 상담하면서 메뉴는 한국어로. 이 기기에만 저장된다. */
+  const [uiPref, setUiPref] = useState(()=>{try{const v=localStorage.getItem('gs:uiLang');return v?langIndexOf(v):-1;}catch{return -1;}});
+  const uiLi = uiPref>=0 && LANGS[uiPref] ? uiPref : li;
+  const chooseUi = (i) => { setUiPref(i); try{ if(i>=0&&LANGS[i]) localStorage.setItem('gs:uiLang',LANGS[i].id); else localStorage.removeItem('gs:uiLang'); }catch{} };
+  useEffect(()=>{const U=LANGS[uiLi]||LANGS[1];document.documentElement.dataset.ui=U.id;},[uiLi]);
+  useEffect(()=>{const L=LANGS[li]||LANGS[1];document.documentElement.lang=L.htmlLang;try{localStorage.setItem('gs:lang',L.id);localStorage.setItem('gs:language',li<BASE_LANG_COUNT?li:0);}catch{}},[li]);
   /* 화면 전체 확대 막기 — 트랙패드를 오므리거나(Chrome: Ctrl+휠, Safari: gesture) 아이패드에서 두 손가락으로
      벌릴 때, 손가락이 가계도 캔버스 밖(패널·도구 막대·설명 상자 위)에 있으면 브라우저가 페이지 전체를 확대해
      위쪽 메뉴가 화면 밖으로 밀려났다(새로 고쳐야 돌아옴). 가계도 확대는 캔버스가 따로 처리하므로
@@ -7694,7 +7700,7 @@ function AppInner() {
   const [toast, setToast] = useState("");
   const fileRef = useRef(null);
   const currentTargetRef = useRef(null); // file handle, browser case, or read-only imported file
-  const t = (k) => tr(S[k], li);
+  const t = (k) => tr(S[k], uiLi);
   const flash = (m) => { setToast(m); setTimeout(() => setToast(""), 2400); };
 
   /* ── undo / redo history ──────────────────────────────────────
@@ -7844,11 +7850,11 @@ function AppInner() {
         }
         download(blob,filename);
         currentTargetRef.current={kind:'unwritable-file',name:filename};patchDoc(withTitle);
-        flash(tr(['A copy was downloaded; the original file was not changed.','복사본을 다운로드했습니다. 원본 파일은 바뀌지 않았습니다.','已下載副本；原始檔案未變更。'],li));
+        flash(tr(['A copy was downloaded; the original file was not changed.','복사본을 다운로드했습니다. 원본 파일은 바뀌지 않았습니다.','已下載副本；原始檔案未變更。'],uiLi));
         return 'downloaded';
       }catch(e){
         if(e?.name==='AbortError')return 'cancelled';
-        flash(tr(['Could not save the file.','파일을 저장하지 못했습니다.','無法儲存檔案。'],li));return 'failed';
+        flash(tr(['Could not save the file.','파일을 저장하지 못했습니다.','無法儲存檔案。'],uiLi));return 'failed';
       }
     }
     if (!storage) return saveCase(name, "file",asNew);
@@ -7869,21 +7875,21 @@ function AppInner() {
         window.alert(tr([
           'This browser cannot overwrite the opened file. The original will not change. Choose browser storage or save a separate file.',
           '이 브라우저에서는 불러온 파일을 덮어쓸 수 없습니다. 원본 파일은 바뀌지 않습니다. 브라우저에 저장하거나 새 파일로 저장해 주세요.',
-          '此瀏覽器無法覆寫開啟的檔案。原始檔案不會變更。請儲存至瀏覽器或另存新檔。'],li));
+          '此瀏覽器無法覆寫開啟的檔案。原始檔案不會變更。請儲存至瀏覽器或另存新檔。'],uiLi));
         setSaveAsMode(false);setExitAfterSave(exit);setSaveDlg(true);return 'dialog';
       }
       const label=target.kind==='file' ? (target.handle.name||doc.title) : doc.title;
       if(!window.confirm(tr([
         `Overwrite “${label}”? Its previously saved contents will be replaced.`,
         `“${label}”의 기존 저장 내용이 새 내용으로 바뀝니다. 덮어쓰시겠습니까?`,
-        `要覆寫「${label}」嗎？先前儲存的內容將被新內容取代。`],li)))return 'cancelled';
+        `要覆寫「${label}」嗎？先前儲存的內容將被新內容取代。`],uiLi)))return 'cancelled';
       let result='failed';
       if(target.kind==='file'){
         try{
           const blob=new Blob([JSON.stringify(doc,null,2)],{type:'application/json'});
           await writeCaseHandle(target.handle,blob);
           patchDoc(doc);flash(t('saved'));result='saved';rfPut(target.handle,doc);
-        }catch{flash(tr(['Could not overwrite the file.','파일을 덮어쓰지 못했습니다.','無法覆寫檔案。'],li));}
+        }catch{flash(tr(['Could not overwrite the file.','파일을 덮어쓰지 못했습니다.','無法覆寫檔案。'],uiLi));}
       }else result=await saveCase(doc.title,'device');
       if(exit&&result==='saved')setScreen('home');
       return result;
@@ -7907,7 +7913,7 @@ function AppInner() {
     let idx = cases, kept = 0;
     for (const d of list) {
       const id = "auto-" + uid();
-      const next = { ...d, id, title: tr(S.autoKept, li) + (d.title || tr(S.untitledCase, li)), savedAt: new Date().toISOString() };
+      const next = { ...d, id, title: tr(S.autoKept, uiLi) + (d.title || tr(S.untitledCase, uiLi)), savedAt: new Date().toISOString() };
       try {
         await storage.set(`gs:case:${id}`, JSON.stringify(next));
         idx = [{ id, title: next.title, savedAt: next.savedAt }, ...idx];
@@ -7915,7 +7921,7 @@ function AppInner() {
       } catch {}
     }
     if (boot && kept) setDraft(null);
-    if (kept) flash(tr(S.autoKeptMsg, li));
+    if (kept) flash(tr(S.autoKeptMsg, uiLi));
   };
   const loadCase = async (id) => {
     await keepUnsaved();
@@ -7947,7 +7953,7 @@ function AppInner() {
       const file=await handle.getFile(),loaded=withDefaults(JSON.parse(await file.text()));
       await keepUnsaved();resetDoc(loaded);currentTargetRef.current={kind:'file',handle};
       setScreen('draw');flash(t('open'));rfPut(handle,loaded);
-    }catch(e){if(e?.name!=='AbortError')flash(tr(['Could not open the file.','파일을 열지 못했습니다.','無法開啟檔案。'],li));}
+    }catch(e){if(e?.name!=='AbortError')flash(tr(['Could not open the file.','파일을 열지 못했습니다.','無法開啟檔案。'],uiLi));}
   };
   const recentFiles = useRecentFiles();
   const openRecent = async (rec) => {
@@ -7959,9 +7965,9 @@ function AppInner() {
       setScreen('draw'); flash(t('open')); rfPut(rec.handle, loaded);
     } catch (e) {
       if (e?.name === 'NotFoundError') {
-        if (window.confirm(tr([`“${rec.name}” is no longer there (moved, renamed or deleted). Remove it from the list?`, `“${rec.name}” 파일이 그 자리에 없습니다(옮겼거나 이름을 바꿨거나 지웠습니다). 목록에서 뺄까요?`, `「${rec.name}」已不在原處（已移動、重新命名或刪除）。要從清單移除嗎？`], li))) rfDel(rec.id);
-      } else if (e?.name === 'NotAllowedError') flash(tr(['Permission to open the file was not given.', '파일을 열 권한을 받지 못했습니다.', '未取得開啟檔案的權限。'], li));
-      else flash(tr(['Could not open the file.', '파일을 열지 못했습니다.', '無法開啟檔案。'], li));
+        if (window.confirm(tr([`“${rec.name}” is no longer there (moved, renamed or deleted). Remove it from the list?`, `“${rec.name}” 파일이 그 자리에 없습니다(옮겼거나 이름을 바꿨거나 지웠습니다). 목록에서 뺄까요?`, `「${rec.name}」已不在原處（已移動、重新命名或刪除）。要從清單移除嗎？`], uiLi))) rfDel(rec.id);
+      } else if (e?.name === 'NotAllowedError') flash(tr(['Permission to open the file was not given.', '파일을 열 권한을 받지 못했습니다.', '未取得開啟檔案的權限。'], uiLi));
+      else flash(tr(['Could not open the file.', '파일을 열지 못했습니다.', '無法開啟檔案。'], uiLi));
     }
   };
   /* 가계도 파일이 모여 있는 폴더를 한 번 고르면 그 안의 .genogram.json을 모두 목록에 올린다 */
@@ -7976,13 +7982,13 @@ function AppInner() {
       }
       found.sort((a, b) => a.mtime - b.mtime);
       for (const x of found) await rfPutMany([{ handle: x.handle, doc: x.doc }], { at: x.mtime, folder: dir.name, keepDate: true });
-      flash(found.length ? tr([`Added ${found.length} genogram files from “${dir.name}”.`, `“${dir.name}” 폴더에서 가계도 파일 ${found.length}개를 목록에 올렸습니다.`, `已從「${dir.name}」加入 ${found.length} 個家系圖檔案。`], li)
-        : tr(['No genogram files in that folder.', '그 폴더에는 가계도 파일이 없습니다.', '該資料夾中沒有家系圖檔案。'], li));
-    } catch (e) { if (e?.name !== 'AbortError') flash(tr(['Could not read the folder.', '폴더를 읽지 못했습니다.', '無法讀取資料夾。'], li)); }
+      flash(found.length ? tr([`Added ${found.length} genogram files from “${dir.name}”.`, `“${dir.name}” 폴더에서 가계도 파일 ${found.length}개를 목록에 올렸습니다.`, `已從「${dir.name}」加入 ${found.length} 個家系圖檔案。`], uiLi)
+        : tr(['No genogram files in that folder.', '그 폴더에는 가계도 파일이 없습니다.', '該資料夾中沒有家系圖檔案。'], uiLi));
+    } catch (e) { if (e?.name !== 'AbortError') flash(tr(['Could not read the folder.', '폴더를 읽지 못했습니다.', '無法讀取資料夾。'], uiLi)); }
   };
 
   return (
-    <LangCtx.Provider value={li}>
+    <LangCtx.Provider value={uiLi}>
       <div className="gs-app" data-screen={screen} style={{ display: "flex", flexDirection: "column", height: "100vh", background: T.paper, color: T.ink, fontFamily: FB, overflow: "hidden" }}>
         <style>{FONTS}</style>
 
@@ -8004,9 +8010,9 @@ function AppInner() {
             <div style={{ flex: 1 }} />
             {/* 사례당 한 번 쓰는 일들 — 새로 시작하고, 저장하고, 분석한다 */}
 
-            {HAS_AI && screen === "draw" && <TopChip onClick={() => setLangTab((v) => (v ? null : lastLangTab.current))}>🌐 {tr(["Translate · Interpret","번역 · 통역","翻譯 · 口譯"], li)}</TopChip>}
-            {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🌐 {tr(["Translate","번역","翻譯"], li)}</TopChip>}
-            {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🎤 {tr(["Interpret","통역","口譯"], li)}</TopChip>}
+            {HAS_AI && screen === "draw" && <TopChip onClick={() => setLangTab((v) => (v ? null : lastLangTab.current))}>🌐 {tr(["Translate · Interpret","번역 · 통역","翻譯 · 口譯"], uiLi)}</TopChip>}
+            {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🌐 {tr(["Translate","번역","翻譯"], uiLi)}</TopChip>}
+            {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🎤 {tr(["Interpret","통역","口譯"], uiLi)}</TopChip>}
             {/* 파일 메뉴 — 저장·불러오기·인쇄처럼 '사례 파일을 다루는 일'을 한 군데로 모은다.
                 네이티브 앱의 File 메뉴와 같은 자리: 분석은 파일을 다루는 일이 아니라 별도 도구라 밖에 남겨 둔다. */}
             {screen === "draw" && (
@@ -8040,16 +8046,31 @@ function AppInner() {
             )}
             {screen === "draw" && <TopChip onClick={() => setScreen("analysis")}>{t("m3")}</TopChip>}
             {/* 강의 메모 — 강의 중 가계도 대신 강의안을 적을 때. 가계도 문서는 그대로 남는다. */}
-            {screen === "draw" && <TopChip onClick={() => setScreen("lecture")}>📝 {tr(["Lecture memo", "강의 메모", "講課筆記"], li)}</TopChip>}
+            {screen === "draw" && <TopChip onClick={() => setScreen("lecture")}>📝 {tr(["Lecture memo", "강의 메모", "講課筆記"], uiLi)}</TopChip>}
             {/* 분석·자료 화면에서 그리던 가계도로 돌아가는 길.
                 없으면 홈을 거쳐야 해서 하던 작업이 끊긴다. */}
             {screen !== "draw" && screen !== "liveview" && <TopChip onClick={() => setScreen("draw")}>← {t("m2")}</TopChip>}
 
-            <select value={li} onChange={(e) => setLi(+e.target.value)}
-              style={{ background: "rgba(255,255,255,.10)", color: "#fff", border: "1px solid rgba(255,255,255,.22)",
-                borderRadius: 15, padding: "6px 10px", fontSize: 12.5, fontFamily: FB }}>
-              {LANGS.map((l, i) => <option key={l.id} value={i} style={{ color: T.ink }}>{l.label}</option>)}
-            </select>
+            {/* 언어 두 가지: 메뉴 언어(상담가가 보는 단추·패널)와 가계도 언어(캔버스·상담 내용·인쇄) */}
+            <label className="gs-lang-pick" title={tr(["Menu language — buttons and panels you use", "메뉴 언어 — 상담가가 쓰는 단추와 패널", "選單語言 — 您使用的按鈕與面板"], uiLi)}
+              style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "rgba(255,255,255,.75)", fontFamily: FB, whiteSpace: "nowrap" }}>
+              {tr(["Menu", "메뉴", "選單"], uiLi)}
+              <select aria-label={tr(["Menu language", "메뉴 언어", "選單語言"], uiLi)} value={uiPref} onChange={(e) => chooseUi(+e.target.value)}
+                style={{ background: "rgba(255,255,255,.10)", color: "#fff", border: "1px solid rgba(255,255,255,.22)",
+                  borderRadius: 15, padding: "6px 8px", fontSize: 12.5, fontFamily: FB, maxWidth: 130 }}>
+                <option value={-1} style={{ color: T.ink }}>{tr(["Same as genogram", "가계도와 같게", "與家系圖相同"], uiLi)}</option>
+                {LANGS.map((l, i) => <option key={l.id} value={i} style={{ color: T.ink }}>{l.label}</option>)}
+              </select>
+            </label>
+            <label className="gs-lang-pick" title={tr(["Genogram language — canvas, counseling notes and print", "가계도 언어 — 캔버스·상담 내용·인쇄", "家系圖語言 — 畫布、諮商內容與列印"], uiLi)}
+              style={{ display: "flex", alignItems: "center", gap: 4, fontSize: 11, color: "rgba(255,255,255,.75)", fontFamily: FB, whiteSpace: "nowrap" }}>
+              {tr(["Genogram", "가계도", "家系圖"], uiLi)}
+              <select aria-label={tr(["Genogram language", "가계도 언어", "家系圖語言"], uiLi)} value={li} onChange={(e) => setLi(+e.target.value)}
+                style={{ background: "rgba(255,255,255,.10)", color: "#fff", border: "1px solid rgba(255,255,255,.22)",
+                  borderRadius: 15, padding: "6px 10px", fontSize: 12.5, fontFamily: FB }}>
+                {LANGS.map((l, i) => <option key={l.id} value={i} style={{ color: T.ink }}>{l.label}</option>)}
+              </select>
+            </label>
             <input ref={fileRef} type="file" accept="application/json" onChange={importJSON} style={{ display: "none" }} />
             {/* 도구 막대 접기 — 그림에 집중하고 싶을 때 도구 막대를 통째로
                 치워 캔버스를 넓게 쓴다. 헤더 줄 안에 제 자리를 두어 다른
@@ -8089,7 +8110,7 @@ function AppInner() {
         `}</style>
         <div className="gs-workspace">
         <div className="gs-workspace-main">
-          {screen === "home" && <Home li={li} setLi={setLi} go={setScreen}
+          {screen === "home" && <Home li={uiLi} setLi={(i) => { if (uiPref >= 0) chooseUi(i); else setLi(i); }} go={setScreen}
             onNew={async () => { await keepUnsaved(); resetDoc(emptyDoc()); setScreen("draw"); }}
             onOpenFile={openCaseFile} fileRef={fileRef} onImport={importJSON} cases={cases} loadCase={loadCase} storageOK={storageOK}
             recentFiles={recentFiles} onOpenRecent={openRecent} onForgetRecent={rfDel} onLinkFolder={linkFolder}
@@ -8104,18 +8125,18 @@ function AppInner() {
             resumeDraft={doc.people.length ? () => setScreen("draw") : resumeDraft}
             dropDraft={doc.people.length ? () => { resetDoc(emptyDoc()); storage?.delete("gs:draft").catch(() => {}); } : dropDraft}
             autosaveOn={autosaveOn} setAutosave={setAutosave} deleteAllOnDevice={deleteAllOnDevice} />}
-          {screen === "draw" && <Editor key={docEpoch} doc={doc} setDoc={setDoc} li={li} cases={cases} storageOK={storageOK} openSave={() => requestSave()} onOpenFile={openCaseFile} loadCase={loadCase} deleteCase={deleteCase} flash={flash} templateRef={templateRef} panelRef={panelRef} noteBridge={noteBridge} toolHidden={toolHidden}
+          {screen === "draw" && <Editor key={docEpoch} doc={doc} setDoc={setDoc} li={uiLi} docLi={li} cases={cases} storageOK={storageOK} openSave={() => requestSave()} onOpenFile={openCaseFile} loadCase={loadCase} deleteCase={deleteCase} flash={flash} templateRef={templateRef} panelRef={panelRef} noteBridge={noteBridge} toolHidden={toolHidden}
             undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />}
-          {screen === "export" && <ExportScreen doc={doc} setDoc={setDoc} li={li} exportJSON={exportJSON} flash={flash} onBackToDraw={() => setScreen("draw")} />}
-            {screen === "analysis" && <AnalysisScreen doc={doc} setDoc={setDoc} li={li} onBackToDraw={() => setScreen("draw")} />}
-          {screen === "ref" && <RefScreen li={li} />}
-          {screen === "lecture" && <LectureMemo key="host" li={li} storage={storage} translate={HAS_AI ? lectureTranslate : null} liveApi={HAS_AI ? lectureLive : null} flash={flash} />}
+          {screen === "export" && <ExportScreen doc={doc} setDoc={setDoc} li={uiLi} docLi={li} exportJSON={exportJSON} flash={flash} onBackToDraw={() => setScreen("draw")} />}
+            {screen === "analysis" && <AnalysisScreen doc={doc} setDoc={setDoc} li={uiLi} onBackToDraw={() => setScreen("draw")} />}
+          {screen === "ref" && <RefScreen li={uiLi} />}
+          {screen === "lecture" && <LectureMemo key="host" li={uiLi} storage={storage} translate={HAS_AI ? lectureTranslate : null} liveApi={HAS_AI ? lectureLive : null} flash={flash} />}
           {HAS_AI && screen === "liveview" && liveRoom && <LectureMemo key="viewer" role="viewer" room={liveRoom} projector={(() => { try { return new URLSearchParams(location.search).get("view") === "screen"; } catch { return false; } })()} li={li} storage={storage} liveApi={lectureLive} flash={flash} />}
         </div>
 
-        <aside className="gs-language-dock" aria-label={tr(["Translation and interpretation", "번역·통역 고정칸", "翻譯與口譯"], li)} style={!(HAS_AI && screen === "draw" && langTab && langDocked) ? { display: "contents" } : undefined}>
-          {HAS_AI && <TranslateDock li={li} open={langTab === "trans" && screen === "draw"} docked={langDocked} onToggleDock={() => setLangDocked(v => !v)} onClose={() => setLangTab(null)} onTab={setLangTab} noteBridge={noteBridge} flash={flash} />}
-          {HAS_AI && <InterpreterWindow li={li} open={langTab === "interp" && screen === "draw"} docked={langDocked} onToggleDock={() => setLangDocked(v => !v)} onClose={() => setLangTab(null)} onTab={setLangTab} />}
+        <aside className="gs-language-dock" aria-label={tr(["Translation and interpretation", "번역·통역 고정칸", "翻譯與口譯"], uiLi)} style={!(HAS_AI && screen === "draw" && langTab && langDocked) ? { display: "contents" } : undefined}>
+          {HAS_AI && <TranslateDock li={uiLi} open={langTab === "trans" && screen === "draw"} docked={langDocked} onToggleDock={() => setLangDocked(v => !v)} onClose={() => setLangTab(null)} onTab={setLangTab} noteBridge={noteBridge} flash={flash} />}
+          {HAS_AI && <InterpreterWindow li={uiLi} open={langTab === "interp" && screen === "draw"} docked={langDocked} onToggleDock={() => setLangDocked(v => !v)} onClose={() => setLangTab(null)} onTab={setLangTab} />}
         </aside>
         </div>
 
@@ -8125,14 +8146,14 @@ function AppInner() {
         )}
         {/* 늘 붙여 두고 보이기만 켠다 — 화면을 오가도 번역 기록이 남는다 */}
 
-        {HAS_AI && <TransAssist li={li} />}
-        {!HAS_AI && teaserOpen && <LiteTeaser li={li} onClose={() => setTeaserOpen(false)} />}
+        {HAS_AI && <TransAssist li={uiLi} />}
+        {!HAS_AI && teaserOpen && <LiteTeaser li={uiLi} onClose={() => setTeaserOpen(false)} />}
         {/* 어느 사이트(판)이고 어느 빌드인지 — 두 사이트의 버전이 같은지 알아보려고 구석에 작게 */}
         <div className="gs-edition" data-noprint style={{ position: "fixed", left: 8, bottom: 3, zIndex: 2, fontSize: 10, color: "#5b6b7b", opacity: 0.55, pointerEvents: "none", fontFamily: FM }}>
-          {HAS_AI ? tr(["Interpreter edition", "통역판", "口譯版"], li) : tr(["Basic edition", "기본판", "基本版"], li)} · {BUILD}
+          {HAS_AI ? tr(["Interpreter edition", "통역판", "口譯版"], uiLi) : tr(["Basic edition", "기본판", "基本版"], uiLi)} · {BUILD}
         </div>
         {saveDlg && (
-          <SaveDialog li={li} initialName={doc.title} storageOK={storageOK} saveAsMode={saveAsMode}
+          <SaveDialog li={uiLi} initialName={doc.title} storageOK={storageOK} saveAsMode={saveAsMode}
             onSave={async (name, dest) => { const result = await saveCase(name, dest, saveAsMode);
               if (result === "cancelled" || result === "failed") return;
               setSaveDlg(false);setSaveAsMode(false);
@@ -9904,8 +9925,9 @@ const PAPER_SIZES = {
 };
 const PAPER_KEY = "gs:export-paper";
 const getPaper = () => { try { const v = localStorage.getItem(PAPER_KEY); return PAPER_SIZES[v] ? v : "a3l"; } catch { return "a3l"; } };
-function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
+function ExportScreen({ doc, setDoc, li, docLi = li, exportJSON, flash, onBackToDraw }) {
   const t = (k) => tr(S[k], li);
+  const tc = (k) => tr(S[k], docLi);   // 인쇄되는 내용은 가계도 언어로
   const svgRef = useRef(null);
   const [exTlg, setExTlg] = useState(false);
   const [exChronology, setExChronology] = useState(false);
@@ -9916,7 +9938,7 @@ function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
   const [printChoice, setPrintChoice] = useState(false);
   const [includeReview, setIncludeReview] = useState(true);
   const [pendingPrint, setPendingPrint] = useState(false);
-  const { storyBlocks, ctxBlocks } = familyStoryBlocks(doc, li);
+  const { storyBlocks, ctxBlocks } = familyStoryBlocks(doc, docLi);
   const ts = Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, doc.textScale || 1));
   CURRENT_TEXT_SCALE = ts;   // docBounds 아래에서 설명박스 크기를 셀 때도 같은 배율을 쓴다
   NOTE_SHOW_SRC = !!doc.viewPrefs?.noteSrc;
@@ -9978,8 +10000,8 @@ function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
   },[pendingPrint,report,includeReview]);
   const choosePrintReview = (value) => { setPrintChoice(false); setIncludeReview(value); setPendingPrint(true); };
   const reviewBlocks = [
-    { head: t("checklist"), body: CHECKS.map((c,i) => `${checks[i] ? "●" : "○"} ${tr(c,li)}`).join("\n") },
-    ...QUESTIONS.map((q,i) => ({head: "",body:`${i+1}. ${tr(q,li)}`+(q[3] ? `  (${q[3]})` : "")})),
+    { head: tc("checklist"), body: CHECKS.map((c,i) => `${checks[i] ? "●" : "○"} ${tr(c,docLi)}`).join("\n") },
+    ...QUESTIONS.map((q,i) => ({head: "",body:`${i+1}. ${tr(q,docLi)}`+(q[3] ? `  (${q[3]})` : "")})),
   ];
   return (
     <div style={{flex:1,minHeight:0,overflowY:"auto"}}>
@@ -10018,13 +10040,13 @@ function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
         <svg aria-hidden="true" ref={svgRef} viewBox={`${box.x} ${box.y} ${box.w} ${box.h}`} style={{position:"fixed",left:-100000,top:0,width:1000,height:700,visibility:"hidden"}}>
           {svgDefs()}
           <g id="exportRoot">
-            {exTlg ? <g transform={`translate(${-tlgW/2},0)`}><Layers doc={doc} li={li} detail sel={null} showStory={false} showTL={false} tlg tlgScale={9} tlgWin={null} stdInset/></g>
-              : <Layers doc={doc} li={li} detail sel={null} showStory={false} showTL={exChronology} tlg={false} tlgScale={9} tlgWin={null}/>}
+            {exTlg ? <g transform={`translate(${-tlgW/2},0)`}><Layers doc={doc} li={docLi} detail sel={null} showStory={false} showTL={false} tlg tlgScale={9} tlgWin={null} stdInset/></g>
+              : <Layers doc={doc} li={docLi} detail sel={null} showStory={false} showTL={exChronology} tlg={false} tlgScale={9} tlgWin={null}/>}
             {!exTlg && doc.viewPrefs?.ink!==false && <InkLayer strokes={doc.ink||[]}/>}
             {!exTlg && doc.viewPrefs?.note!==false && <NoteLayer doc={doc} notes={doc.notes||[]} vis={{...ALL_ON,...doc.viewPrefs}} badges={false}/>}
           </g>
         </svg>
-        <PrintReport svgRef={svgRef} paper={PAPER_SIZES[paper]} fontPt={minPt} doc={doc} li={li}
+        <PrintReport svgRef={svgRef} paper={PAPER_SIZES[paper]} fontPt={minPt} doc={doc} li={docLi}
           storyBlocks={storyBlocks} ctxBlocks={ctxBlocks} reviewBlocks={reviewBlocks} includeReview={includeReview} mode={`${exTlg}:${exChronology}`} onReady={setReport}/>
         {printChoice && <div role="dialog" aria-modal="true" style={{position:'fixed',inset:0,zIndex:2000,background:'#14243a77',display:'grid',placeItems:'center',padding:16}}>
           <div style={{background:'#fff',borderRadius:14,padding:22,width:'min(430px,100%)',boxShadow:'0 16px 48px #14243a35'}}>
