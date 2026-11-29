@@ -3025,11 +3025,7 @@ function StandardScene({ doc, li, detail, sel, showStory, showTL, hhDraft, pendi
       {doc.people.length > 0 && genBands.map((band, g) => (
         <g key={g}>
           <rect data-print-background="true" x={-4000} y={band.top} width={8000} height={Math.max(40, band.bottom - band.top)} fill={g % 2 && V.band ? (BAND_PALETTES[doc.viewPrefs?.bandColor] || T.band) : "transparent"} opacity={0.7} pointerEvents="none" />
-          <text x={b.minX - 200} y={band.top + 28} fontSize={11.5} fill={T.sage} fontFamily={FB} pointerEvents="none">
-            {tr([["1 · Grandparents", "2 · Parents", "3 · Index & siblings", "4 · Children", "5 · Grandchildren"][g] || `${g + 1}`,
-              ["1세대 · 조부모", "2세대 · 부모", "3세대 · 본인·형제", "4세대 · 자녀", "5세대 · 손자녀"][g] || `${g + 1}세대`,
-              ["第一代・祖父母", "第二代・父母", "第三代・本人與手足", "第四代・子女", "第五代・孫輩"][g] || `第${g + 1}代`], li)}
-          </text>
+          {/* 세대 이름표(1세대 · 조부모 …)는 뺐다 — 본인을 다른 세대로 정하면 호칭이 맞지 않았다. 띠 색만 남긴다. */}
         </g>
       ))}
       {V.hh && doc.households.map((h, i) => (
