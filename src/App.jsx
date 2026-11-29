@@ -733,7 +733,8 @@ const TEMPLATE_NAMES = {
 };
 /* 번역 캐시. 같은 이름을 반복 번역하지 않는다. */
 const _nameCache = new Map();
-const personName = (p, li) => (p?.name || (p?.tkey ? tr(TEMPLATE_NAMES[p.tkey], li) : "") || "—");
+/* 예전 기본틀로 만든 사람의 tkey(호칭)는 이제 보이지 않는다 — 본인을 바꾸면 '아버지·어머니'가 틀린 사람에게 붙어 보였다 */
+const personName = (p, li) => (p?.name || "—");
 
 /* 번역된 이름 — 언어가 다를 때 캐시에서 꺼내거나 API를 부른다.
    동기로 쓸 수 있도록 캐시에 없으면 원본을 바로 돌려준다.
@@ -4124,7 +4125,8 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
     const mo = makePerson({ gender: "female", x: 69, y: GEN_H, puid: u2.id });
     const u3 = { id: uid(), a: fa.id, b: mo.id, type: "married", mYear: "", eYear: "" };
     const me = makePerson({ gender: "male", x: 0, y: GEN_H * 2, proband: true, puid: u3.id });
-    let ppl = [pgf, pgm, mgf, mgm, fa, mo, me].map((p, i) => ({ ...p, name: "", tkey: ["gf", "gm", "gf", "gm", "fa", "mo", "me"][i] }));
+    /* 호칭(할아버지·아버지·본인…)은 붙이지 않는다 — 본인을 다른 사람으로 정하면 호칭이 틀려 보이기 때문 */
+    let ppl = [pgf, pgm, mgf, mgm, fa, mo, me].map((p) => ({ ...p, name: "" }));
     let nd = { people: ppl, unions: [u1, u2, u3] };
     nd = centerKids(nd, u1.id);   // 아버지를 할아버지·할머니 부부선 가운데로
     nd = centerKids(nd, u2.id);   // 어머니를 외할아버지·외할머니 부부선 가운데로
@@ -4993,7 +4995,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
               {tab === "detail" && selPerson && (
                 <div className="flex flex-col" style={{ gap: 12 }}>
                   <SectionTitle>{t("personRec")}</SectionTitle>
-                  <Field label={t("nameF")}><input value={selPerson.name} placeholder={selPerson.tkey ? tr(TEMPLATE_NAMES[selPerson.tkey], li) : ""} onChange={(e) => updatePerson(selPerson.id, { name: e.target.value })} style={inputStyle} /></Field>
+                  <Field label={t("nameF")}><input value={selPerson.name} placeholder="" onChange={(e) => updatePerson(selPerson.id, { name: e.target.value })} style={inputStyle} /></Field>
                   <TextSizePicker label={tr(["Name text size","이름 글자 크기","姓名字級"],li)} value={textSize(selPerson.nameSize,13)} onChange={v=>updatePerson(selPerson.id,{nameSize:v})}/>
                   <TextSizePicker label={tr(["Information text size","정보 글자 크기","資料字級"],li)} value={textSize(selPerson.infoSize,11)} onChange={v=>updatePerson(selPerson.id,{infoSize:v})}/>
                   <TextSizePicker label={tr(["Scale label size","분화·척도 글자 크기","量尺標籤字級"],li)} value={textSize(selPerson.scaleSize,12)} onChange={v=>updatePerson(selPerson.id,{scaleSize:v})}/>
@@ -7542,6 +7544,23 @@ export default function App() {
 function AppInner() {
   const [li, setLi] = useState(()=>{try{const i=langIndexOf(localStorage.getItem('gs:lang')||'');if(i>=0)return i;const n=Number(localStorage.getItem('gs:language')??1);return Number.isInteger(n)&&n>=0&&n<BASE_LANG_COUNT?n:1;}catch{return 1;}});
   useEffect(()=>{const L=LANGS[li]||LANGS[1];document.documentElement.lang=L.htmlLang;document.documentElement.dataset.ui=L.id;try{localStorage.setItem('gs:lang',L.id);localStorage.setItem('gs:language',li<BASE_LANG_COUNT?li:0);}catch{}},[li]);
+  /* 화면 전체 확대 막기 — 트랙패드를 오므리거나(Chrome: Ctrl+휠, Safari: gesture) 아이패드에서 두 손가락으로
+     벌릴 때, 손가락이 가계도 캔버스 밖(패널·도구 막대·설명 상자 위)에 있으면 브라우저가 페이지 전체를 확대해
+     위쪽 메뉴가 화면 밖으로 밀려났다(새로 고쳐야 돌아옴). 가계도 확대는 캔버스가 따로 처리하므로
+     페이지 확대는 앱 어디에서도 일어나지 않게 막는다. 글자 크기를 키우려면 ⌘+/⌘− 는 그대로 된다. */
+  useEffect(() => {
+    const ctrlWheel = (e) => { if (e.ctrlKey) e.preventDefault(); };
+    const noGesture = (e) => e.preventDefault();
+    const twoFinger = (e) => { if (e.touches && e.touches.length > 1 && !e.target.closest?.("svg, .lm-board")) e.preventDefault(); };
+    window.addEventListener("wheel", ctrlWheel, { passive: false });
+    ["gesturestart", "gesturechange", "gestureend"].forEach((t) => document.addEventListener(t, noGesture, { passive: false }));
+    document.addEventListener("touchmove", twoFinger, { passive: false });
+    return () => {
+      window.removeEventListener("wheel", ctrlWheel);
+      ["gesturestart", "gesturechange", "gestureend"].forEach((t) => document.removeEventListener(t, noGesture));
+      document.removeEventListener("touchmove", twoFinger);
+    };
+  }, []);
   /* 주소로 바로 여는 화면: ?live=방코드(QR로 들어온 사람의 보기 화면) · ?lecture=1(강의 메모) */
   const [liveRoom] = useState(() => { try { const v = new URLSearchParams(location.search).get("live"); return HAS_AI && v && /^[a-z0-9]{6}$/i.test(v) ? v.toLowerCase() : null; } catch { return null; } });
   const [screen, setScreen] = useState(() => { if (liveRoom) return "liveview"; try { if (new URLSearchParams(location.search).get("lecture")) return "lecture"; } catch {} return "home"; });
