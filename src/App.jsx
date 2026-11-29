@@ -4637,21 +4637,21 @@ function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpe
           </Group></div>
           {/* 옆쪽 확대·축소 막대 — 손가락으로 벌리고 오므리기가 잘 안 될 때 누르거나 끌어서 크기를 바꾼다 */}
           <div className="gs-side-zoom" data-noprint onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-            style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", zIndex: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 6,
-              padding: "8px 6px", background: "rgba(255,255,255,.95)", border: `1px solid ${T.rule}`, borderRadius: 14, boxShadow: "0 4px 14px rgba(22,32,42,.12)", touchAction: "none" }}>
+            style={{ position: "absolute", right: 12, top: "50%", transform: "translateY(-50%)", zIndex: 6, display: "flex", flexDirection: "column", alignItems: "center", gap: 4,
+              padding: "5px 4px", background: "rgba(255,255,255,.92)", border: `1px solid ${T.rule}`, borderRadius: 10, boxShadow: "0 4px 14px rgba(22,32,42,.12)", touchAction: "none" }}>
             {(() => {
-              const zb = { width: 44, height: 44, borderRadius: 10, border: `1px solid ${T.rule}`, background: "#fff", color: T.ink, fontSize: 24, fontWeight: 600, cursor: "pointer", fontFamily: FB, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, lineHeight: 1 };
+              const zb = { width: 30, height: 30, borderRadius: 8, border: `1px solid ${T.rule}`, background: "#fff", color: T.ink, fontSize: 18, fontWeight: 600, cursor: "pointer", fontFamily: FB, display: "flex", alignItems: "center", justifyContent: "center", padding: 0, lineHeight: 1 };
               const lo = Math.log(0.25), hi = Math.log(2.2);
               const pos = Math.round(((Math.log(view.k) - lo) / (hi - lo)) * 100);
               return <>
                 <button type="button" title={t("zoomIn")} aria-label={t("zoomIn")} onClick={() => zoomBy(1.25)} disabled={view.k >= 2.19} style={zb}>＋</button>
                 <input type="range" min={0} max={100} value={pos} aria-label={tr(["Zoom", "확대·축소", "縮放"], li)}
                   onChange={(e) => { const k = Math.exp(lo + (+e.target.value / 100) * (hi - lo)); zoomBy(k / view.k); }}
-                  style={{ writingMode: "vertical-lr", direction: "rtl", width: 28, height: 150, margin: "2px 0", accentColor: T.pine, cursor: "pointer" }} />
+                  style={{ writingMode: "vertical-lr", direction: "rtl", width: 20, height: 96, margin: "1px 0", accentColor: T.pine, cursor: "pointer" }} />
                 <button type="button" title={t("zoomOut")} aria-label={t("zoomOut")} onClick={() => zoomBy(0.8)} disabled={view.k <= 0.26} style={zb}>−</button>
-                <span style={{ fontSize: 11, color: T.mute, fontFamily: FM }}>{Math.round(view.k * 100)}%</span>
+                <span style={{ fontSize: 9.5, color: T.mute, fontFamily: FM }}>{Math.round(view.k * 100)}%</span>
                 <button type="button" title={t("fit")} aria-label={t("fit")} onClick={() => (tlg ? fitTLG() : fitView())} style={{ ...zb, fontSize: 13 }}>
-                  <svg width={20} height={20} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M2 6V2.4h3.6M14 6V2.4h-3.6M2 10v3.6h3.6M14 10v3.6h-3.6" /></svg>
+                  <svg width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round"><path d="M2 6V2.4h3.6M14 6V2.4h-3.6M2 10v3.6h3.6M14 10v3.6h-3.6" /></svg>
                 </button>
               </>;
             })()}
