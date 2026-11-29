@@ -3189,7 +3189,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
   const setPenColor=color=>setPenSettings(v=>({...v,[penKey]:{...v[penKey],color}}));
   const setPenW=w=>setPenSettings(v=>({...v,[penKey]:{...v[penKey],w}}));
   const [penErase, setPenErase] = useState(false);
-  const [noteSize, setNoteSize] = useState(12);
+  const [noteSize, setNoteSize] = useState(NOTE_DEFAULT_SIZE);
   const inkDrag = useRef(null);
   const [delAsk, setDelAsk] = useState(null);      // 삭제 확인 중인 저장 사례 — 한 번 누르면 확인, 두 번째 누르면 삭제
   const [noteColor, setNoteColor] = useState('ink');
@@ -3642,7 +3642,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
     if(anchor){
       const point=resolveNoteAnchor({x:0,y:0,text:'',anchor},doc,detail)||{x:0,y:0};
       anchor={...anchor,...point};editOpened.current=Date.now();
-      setEditing({id:uid(),x:point.x+160,y:point.y-50,value:'',color:T.ink2,size:12,anchor,isNew:true});setTextMode(false);
+      setEditing({id:uid(),x:point.x+160,y:point.y-50,value:'',color:T.ink2,size:NOTE_DEFAULT_SIZE,anchor,isNew:true});setTextMode(false);
     }else{setTextMode(true);flash(tr(['Click a space to place a note','설명 박스를 놓을 빈 곳을 누르세요','點選空白處放置說明框'],li));}
   };
   const toggleNote = () => {
@@ -4154,7 +4154,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
       x = Math.round(w.x - 60); y = Math.round(w.y - 30);
     }
     const id = uid();
-    setDoc((d) => ({ ...d, notes: [...(d.notes || []), placeNote({ id, x, y, text: v, color: T.ink2, size: 12, anchor, connector: { axis: "auto", side: "auto", offset: 0 } },d)] }));
+    setDoc((d) => ({ ...d, notes: [...(d.notes || []), placeNote({ id, x, y, text: v, color: T.ink2, size: NOTE_DEFAULT_SIZE, anchor, connector: { axis: "auto", side: "auto", offset: 0 } },d)] }));
     setSel({ kind: "note", id });
     return true;
   };
@@ -4754,7 +4754,7 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
 
               {textMode && (
                 <div style={{ display: "flex", gap: 5, borderTop: `1px solid ${T.rule}`, paddingTop: 6 }}>
-                  {[12,14,16,18].map((z, i) => (
+                  {[14,20,26,32].map((z, i) => (
                     <button key={z} type="button" onClick={() => setNoteSize(z)}
                       style={{ flex: 1, height: 26, borderRadius: 7, cursor: "pointer",
                         fontSize: 10 + i * 3, fontWeight: 700, fontFamily: FB,
@@ -6763,6 +6763,7 @@ const NOTE_FONTS = {
   hand: { label: ["Handwriting", "손글씨", "手寫"], css: "'Gaegu','Nanum Pen Script','Chalkboard SE','Comic Sans MS',cursive" },
 };
 const noteFont = (n) => NOTE_FONTS[n?.font]?.css || FB;
+const NOTE_DEFAULT_SIZE = 26;   // 새 설명 박스의 기본 글자 크기
 const NOTE_FILL = "#FFF5EA", NOTE_STROKE = "#E6BF94";      // 설명 박스 안쪽: 연한 오렌지
 /* 줄마다 그 줄의 글자에 맞춰 줄을 바꾼다. 한글 줄은 좁게, 영어 줄은 넓게 — 전체를 한 기준으로 자르면
    한글이 섞인 박스에서 영어가 몇 글자마다 끊겨 보기 어렵다. */
@@ -6938,12 +6939,21 @@ function retainOrphanNotes(next,previous) {
 /* 캔버스 왼쪽 '원문' 목록 — 번역이 붙은 설명 박스의 원문을 박스 번호 순서대로 보여 준다(인쇄에는 나오지 않음) */
 function NoteSourceList({ li, top = 12, notes, selectedId, onPick, onShowInBox }) {
   const [open, setOpen] = useState(() => { try { return localStorage.getItem("gs:noteSrcOpen") !== "0"; } catch { return true; } });
-  const [size, setSize] = useState(() => { try { return +localStorage.getItem("gs:noteSrcSize") || 13; } catch { return 13; } });
+  const [size, setSize] = useState(() => { try { return +localStorage.getItem("gs:noteSrcSize") || 16; } catch { return 16; } });
+  /* 목록 상자는 오른쪽 아래 모서리를 끌어 크기를 바꾼다 — 바꾼 크기는 기억한다 */
+  const boxRef = useRef(null);
+  const [dim] = useState(() => { try { return JSON.parse(localStorage.getItem("gs:noteSrcDim") || "null"); } catch { return null; } });
+  useEffect(() => {
+    const el = boxRef.current; if (!el || !open || typeof ResizeObserver === "undefined") return undefined;
+    let t = 0; const ro = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => { if (el.style.width || el.style.height) save("gs:noteSrcDim", JSON.stringify({ w: el.offsetWidth, h: el.offsetHeight })); }, 300); });
+    ro.observe(el); return () => { clearTimeout(t); ro.disconnect(); };
+  }, [open]);
   const save = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} };
   const bs = { border: `1px solid ${T.rule}`, background: "#fff", color: T.ink2, borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 6px", fontFamily: FB };
   return (
-    <div data-noprint className="gs-note-src" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
-      style={{ position: "absolute", zIndex: 7, left: 12, top, width: open ? 260 : "auto", maxHeight: `calc(100% - ${top + 78}px)`, display: "flex", flexDirection: "column",
+    <div ref={boxRef} data-noprint className="gs-note-src" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+      style={{ position: "absolute", zIndex: 7, left: 12, top, width: open ? (dim?.w || 300) : "auto", height: open && dim?.h ? dim.h : undefined, minWidth: open ? 180 : undefined, minHeight: open ? 90 : undefined,
+        maxWidth: "calc(100% - 40px)", maxHeight: `calc(100% - ${top + 78}px)`, resize: open ? "both" : "none", overflow: "hidden", display: "flex", flexDirection: "column",
         background: "rgba(255,255,255,.96)", border: `1px solid ${NOTE_STROKE}`, borderRadius: 10, boxShadow: "0 4px 14px rgba(22,32,42,.12)", fontFamily: FB }}>
       <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", borderBottom: open ? `1px solid ${T.rule}` : "none" }}>
         <button type="button" onClick={() => { setOpen(!open); save("gs:noteSrcOpen", open ? "0" : "1"); }} style={{ ...bs, border: "none", padding: 0, background: "transparent", fontSize: 12.5, color: T.ink }}>
@@ -6951,16 +6961,16 @@ function NoteSourceList({ li, top = 12, notes, selectedId, onPick, onShowInBox }
         </button>
         {open && <>
           <span style={{ flex: 1 }} />
-          <button type="button" title={tr(["Smaller text", "글씨 작게", "縮小文字"], li)} onClick={() => { const v = Math.max(10, size - 1); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A−</button>
-          <button type="button" title={tr(["Larger text", "글씨 크게", "放大文字"], li)} onClick={() => { const v = Math.min(22, size + 1); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A+</button>
+          <button type="button" title={tr(["Smaller text", "글씨 작게", "縮小文字"], li)} onClick={() => { const v = Math.max(10, size - 2); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A−</button>
+          <button type="button" title={tr(["Larger text", "글씨 크게", "放大文字"], li)} onClick={() => { const v = Math.min(40, size + 2); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A+</button>
         </>}
       </div>
-      {open && <div style={{ overflowY: "auto", padding: "6px 8px", display: "grid", gap: 6 }}>
+      {open && <div style={{ overflowY: "auto", flex: 1, minHeight: 0, padding: "6px 8px 14px", display: "grid", gap: 6, alignContent: "start" }}>
         {notes.map((n, i) => (
           <button type="button" key={n.id} onClick={() => onPick(n.id)}
             style={{ display: "flex", gap: 7, alignItems: "flex-start", textAlign: "left", border: `1px solid ${selectedId === n.id ? T.pine : "transparent"}`, borderRadius: 7,
               background: selectedId === n.id ? "#F2F6FA" : "transparent", padding: "4px 5px", cursor: "pointer", fontFamily: FB }}>
-            <span style={{ flexShrink: 0, width: 18, height: 18, borderRadius: 9, background: "#C9772E", color: "#fff", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>{i + 1}</span>
+            <span style={{ flexShrink: 0, width: Math.max(18, size * .9), height: Math.max(18, size * .9), borderRadius: 99, background: "#C9772E", color: "#fff", fontSize: Math.max(10.5, size * .55), fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>{i + 1}</span>
             <span style={{ fontSize: size, color: T.ink, lineHeight: 1.45, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{noteSourceText(n) || "—"}</span>
           </button>
         ))}
