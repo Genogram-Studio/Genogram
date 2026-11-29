@@ -3620,8 +3620,31 @@ function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpe
   const noteAt = (wx,wy) => vis.note ? [...(doc.notes||[])].reverse().find(n=>{
     const b=noteBounds(n);return wx>=b.x&&wx<=b.x+b.w&&wy>=b.y&&wy<=b.y+b.h;
   }) : null;
+  /* 메뉴 언어와 가계도 언어가 다르면(예: 메뉴 한국어, 가계도 중국어) 설명 박스에 쓰고 Enter만 쳐도
+     가계도 언어로 바로 번역해 붙인다 — 번역 단추를 따로 누르지 않아도 된다. 통역판에서만. */
+  const noteTarget = HAS_AI && li !== docLi ? LANGS[docLi]?.id : null;
+  const needsTr = (text) => {
+    if (!noteTarget || !(noteTarget in LANG_IDX) || !text || text.includes(NOTE_MARK)) return false;
+    const src = detectScript(text);
+    if (!src || src === noteTarget) return false;
+    if (src === "latin" && (noteTarget === "en" || noteTarget === "fr")) return false;
+    return src;
+  };
+  const autoTranslateNote = !HAS_AI ? null : async (id, v, src) => {
+    const from = src === "latin" ? LATIN_AUTO : GPT_LANG[LANG_IDX[src]];
+    flash(tr(["Translating…", "번역 중…", "翻譯中…"], li));
+    try {
+      const res = (await translateLong(v, from, GPT_LANG[LANG_IDX[noteTarget]])).trim();
+      if (!res || res === v) return;
+      setDoc((d) => ({ ...d, notes: (d.notes || []).map((n) => (n.id === id && n.text === v ? { ...n, text: `${v}\n\n${NOTE_MARK}${res}` } : n)) }));
+    } catch (e) { console.error(e); flash(tr(["Translation failed — the original was kept", "번역 실패 — 원문을 그대로 두었습니다", "翻譯失敗 — 已保留原文"], li)); }
+  };
   const editNote = n => {
-    editOpened.current=Date.now();setEditing({...n,value:n.text});setSel({kind:'note',id:n.id});
+    editOpened.current=Date.now();
+    /* 자동 번역 중이면 고칠 때 원문만 보여 준다. 원문이 그대로면 기존 번역을 유지하고, 바뀌면 다시 번역한다. */
+    if (noteTarget && noteHasTr(n)) setEditing({...n,value:noteSourceText(n),prevSrc:noteSourceText(n),prevFull:n.text});
+    else setEditing({...n,value:n.text});
+    setSel({kind:'note',id:n.id});
   };
   const beginNoteDrag = (e,n) => {
     e.stopPropagation();e.preventDefault();const w=toWorld(e.clientX,e.clientY);
@@ -3782,7 +3805,11 @@ function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpe
     const ed = editing; setEditing(null);
     if(ed){setSel({kind:"note",id:ed.id});setPanelOpen(true);setTab("detail");}
     if (!ed) return;
-    const v = (ed.value || "").trim();
+    let v = (ed.value || "").trim();
+    let trSrc = false;
+    if (v && ed.prevFull && v === ed.prevSrc) v = ed.prevFull;              // 원문을 안 고쳤으면 기존 번역 그대로
+    else if (v) trSrc = needsTr(v);
+    if (HAS_AI && trSrc) setTimeout(() => autoTranslateNote(ed.id, v, trSrc), 0);
     setDoc((d) => {
       const notes = d.notes || [];
       if (!v) return { ...d, notes: notes.filter((n) => n.id !== ed.id) };   // 비우면 지운다
