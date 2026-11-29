@@ -2940,6 +2940,7 @@ function StandardScene({ doc, li, detail, sel, showStory, showTL, hhDraft, pendi
      여기서 한 번 맞춰 두면 사람 기호·설명박스가 모두 같은 배율로 그려진다. */
   const ts = Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, doc.textScale || 1));
   CURRENT_TEXT_SCALE = ts;
+  NOTE_SHOW_SRC = !!doc.viewPrefs?.noteSrc;
   const grouped = msel || [];
   const byId = useMemo(() => Object.fromEntries(doc.people.map((p) => [p.id, p])), [doc.people]);
   const gens = useMemo(() => computeGens(doc.people, doc.unions), [doc.people, doc.unions]);
@@ -4780,6 +4781,12 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
           )}
 
           {/* 선택한 설명 박스의 글씨를 바로 키우고 줄이는 작은 단추(기본은 12). 오른쪽 위에 붙는다. */}
+          {/* 번역이 붙은 설명 박스의 원문 — 상담가만 보면 되므로 박스에는 번역만 두고 여기에 번호 순서대로 모은다 */}
+          {vis.note && !tlg && !doc.viewPrefs?.noteSrc && (doc.notes||[]).some(noteHasTr) && (
+            <NoteSourceList li={li} top={(pen||textMode)?(pen?250:175):12} notes={(doc.notes||[]).filter(noteHasTr)} selectedId={sel?.kind==='note'?sel.id:null}
+              onPick={(id)=>{ setSel({kind:'note',id}); }} onShowInBox={()=>setDoc(d=>({...d,viewPrefs:{...(d.viewPrefs||{}),noteSrc:true}}),'note-src')}/>
+          )}
+
           {selNote && !editing && (() => {
             const b = noteBounds(selNote);
             const cur = selNote.size || 12;
@@ -4791,6 +4798,13 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
                 <span style={{fontSize:12,color:T.ink2}}>{cur}</span>
                 <button type="button" className="gs-note-size-dn" title={tr(['Smaller text','글씨 작게','縮小文字'],li)} onClick={() => bump(-1)} style={bs}>A−</button>
                 <button type="button" className="gs-note-size-up" title={tr(['Larger text','글씨 크게','放大文字'],li)} onClick={() => bump(1)} style={bs}>A+</button>
+                <span style={{width:1,background:T.rule,margin:'0 2px'}}/>
+                <button type="button" title={tr(['Narrower box','박스 좁게','框變窄'],li)} onClick={() => updateNote({ wrap: Math.max(.5, +((selNote.wrap||1)-.25).toFixed(2)) })} style={bs}>⟷−</button>
+                <button type="button" title={tr(['Wider box','박스 넓게','框變寬'],li)} onClick={() => updateNote({ wrap: Math.min(3, +((selNote.wrap||1)+.25).toFixed(2)) })} style={bs}>⟷+</button>
+                <select aria-label={tr(['Font','글꼴','字型'],li)} value={selNote.font||'sans'} onChange={(e) => updateNote({ font: e.target.value })}
+                  style={{...bs, fontWeight:600, padding:'0 2px'}}>
+                  {Object.entries(NOTE_FONTS).map(([k,f]) => <option key={k} value={k}>{tr(f.label,li)}</option>)}
+                </select>
               </div>
             );
           })()}
@@ -4907,6 +4921,24 @@ function Editor({ doc, setDoc, li, cases, storageOK, openSave, onOpenFile, loadC
                   <TextSizePicker label={tr(['Text size','글자 크기','文字大小'],li)} value={selNote.size||12} onChange={size=>updateNote({size})}/>
                   <Field label={tr(['Color','색상','顏色'],li)}><input aria-label={tr(['Note color','설명 색상','說明顏色'],li)} type="color" value={selNote.color||T.ink2} onChange={e=>updateNote({color:e.target.value})} style={{...inputStyle,height:40}}/></Field>
                 </div>
+                <div className="grid grid-cols-2" style={{gap:12}}>
+                  <Field label={tr(['Box width','박스 폭','框寬'],li)}>
+                    <div style={{display:'flex',gap:6,alignItems:'center'}}>
+                      <Btn onClick={()=>updateNote({wrap:Math.max(.5,+((selNote.wrap||1)-.25).toFixed(2))})}>−</Btn>
+                      <span style={{fontSize:12,minWidth:38,textAlign:'center'}}>{Math.round((selNote.wrap||1)*100)}%</span>
+                      <Btn onClick={()=>updateNote({wrap:Math.min(3,+((selNote.wrap||1)+.25).toFixed(2))})}>+</Btn>
+                    </div>
+                  </Field>
+                  <Field label={tr(['Font','글꼴','字型'],li)}>
+                    <select value={selNote.font||'sans'} onChange={e=>updateNote({font:e.target.value})} style={inputStyle}>
+                      {Object.entries(NOTE_FONTS).map(([k,f])=><option key={k} value={k}>{tr(f.label,li)}</option>)}
+                    </select>
+                  </Field>
+                </div>
+                <label style={{fontSize:12,display:'flex',gap:6,alignItems:'center',margin:'4px 0'}}>
+                  <input type="checkbox" checked={!!doc.viewPrefs?.noteSrc} onChange={e=>setDoc(d=>({...d,viewPrefs:{...(d.viewPrefs||{}),noteSrc:e.target.checked}}),'note-src')}/>
+                  {tr(['Show the original text in boxes too (otherwise only the translation shows; originals are listed on the left)','박스에 원문도 함께 보이기 (끄면 박스에는 번역만, 원문은 왼쪽 목록에)','框內也顯示原文（關閉時框內只顯示翻譯，原文列在左側）'],li)}
+                </label>
                 <div style={{display:'flex',justifyContent:'flex-end',margin:'-4px 0 8px'}}>
                   <button type="button" className="gs-note-size-all" onClick={()=>setDoc(d=>({...d,notes:(d.notes||[]).map(n=>({...n,size:selNote.size||12}))}),'notes-size-all')}
                     style={{border:`1px solid ${T.rule}`,background:'#fff',color:T.ink2,borderRadius:6,cursor:'pointer',fontSize:11,padding:'2px 8px',fontFamily:FB}}>
@@ -6715,11 +6747,29 @@ const NOTE_WRAP = 18;
    불려서 함수마다 배율을 넘기는 대신, 화면을 그리기 직전에 이 값을 갱신해 둔다.
    Editor·ExportScreen 둘 다 자신의 doc.textScale로 렌더링 시작 전에 맞춰 둔다. */
 let CURRENT_TEXT_SCALE = 1;
+/* 설명 박스에 번역이 붙어 있으면(원문 + \u200B + 번역) 박스에는 번역만 보이고, 원문은 캔버스 왼쪽
+   '원문' 목록에 번호와 함께 모인다. doc.viewPrefs.noteSrc가 참이면 예전처럼 둘 다 박스에 보인다.
+   CURRENT_TEXT_SCALE처럼 그리기 직전에 맞춰 둔다. */
+let NOTE_SHOW_SRC = false;
+const NOTE_MARK = "\u200B";
+const noteHasTr = (n) => String(n?.text || "").includes(NOTE_MARK);
+const noteSourceText = (n) => { const t = String(n?.text || ""); const i = t.indexOf(NOTE_MARK); return (i < 0 ? t : t.slice(0, i)).replace(/(\s*\|\s*|\s+)$/, ""); };
+const noteDisplayText = (n) => { const t = String(n?.text || ""); const i = t.indexOf(NOTE_MARK); return NOTE_SHOW_SRC || i < 0 ? t : t.slice(i + 1).replace(/^\s+/, ""); };
+/* 박스 폭 배율(n.wrap)과 글꼴(n.font) */
+let NOTE_WRAP_SCALE = 1;
+const NOTE_FONTS = {
+  sans: { label: ["Sans", "고딕", "黑體"], css: null },
+  serif: { label: ["Serif", "명조", "明體"], css: "'Nanum Myeongjo','Noto Serif KR','AppleMyungjo','Noto Serif TC','Songti TC',serif" },
+  hand: { label: ["Handwriting", "손글씨", "手寫"], css: "'Gaegu','Nanum Pen Script','Chalkboard SE','Comic Sans MS',cursive" },
+};
+const noteFont = (n) => NOTE_FONTS[n?.font]?.css || FB;
+const NOTE_FILL = "#FFF5EA", NOTE_STROKE = "#E6BF94";      // 설명 박스 안쪽: 연한 오렌지
 /* 줄마다 그 줄의 글자에 맞춰 줄을 바꾼다. 한글 줄은 좁게, 영어 줄은 넓게 — 전체를 한 기준으로 자르면
    한글이 섞인 박스에서 영어가 몇 글자마다 끊겨 보기 어렵다. */
 const noteLines = text => {
   return String(text||"").replace(/\u200B/g,"").split('\n').flatMap(line=>{
-    const n=/[\uac00-\ud7a3\u3400-\u9fff]/.test(line) ? NOTE_WRAP : /[\u1780-\u17FF]/.test(line) ? 20 : /[\u0E00-\u0E7F]/.test(line) ? 28 : Math.round(NOTE_WRAP*1.7);
+    const W=NOTE_WRAP*NOTE_WRAP_SCALE;
+    const n=Math.max(4,Math.round(/[\uac00-\ud7a3\u3400-\u9fff]/.test(line) ? W : /[\u1780-\u17FF]/.test(line) ? 20*NOTE_WRAP_SCALE : /[\u0E00-\u0E7F]/.test(line) ? 28*NOTE_WRAP_SCALE : W*1.7));
     const w=wrapText(line,n); return w.length?w:[""];
   });
 };
@@ -6728,7 +6778,7 @@ const balancedNoteLines = text => String(text||'').replace(/\u200B/g,'').split('
   if(initial.length<2 || TK_RE.test(line) || !/\s/.test(line))return initial;
   const words=line.trim().split(/\s+/), out=[];
   if(words.length<initial.length)return initial;
-  const limit=/[\uac00-\ud7a3\u3400-\u9fff]/.test(line)?NOTE_WRAP:Math.round(NOTE_WRAP*1.7);
+  const limit=Math.round((/[\uac00-\ud7a3\u3400-\u9fff]/.test(line)?1:1.7)*NOTE_WRAP*NOTE_WRAP_SCALE);
   let start=0;
   for(let row=0;row<initial.length-1;row++){
     const remaining=initial.length-row, target=words.slice(start).join(' ').length/remaining;
@@ -6751,12 +6801,14 @@ function placeNote(note,doc) {
   return findNoteSpace(note,obstacles,noteBounds);
 }
 function noteBounds(n) {
-  const size=textSize(n.size,12), lines=balancedNoteLines(n.text);
+  NOTE_WRAP_SCALE=Math.max(.5,Math.min(3,+n.wrap||1));
+  const size=textSize(n.size,12), lines=balancedNoteLines(noteDisplayText(n));
+  NOTE_WRAP_SCALE=1;
   /* 글자 수로 폭을 추정하면 영어의 가는 글자(i, l 등)가 많을 때 오른쪽에
      큰 빈칸이 남는다. 실제 화면 글꼴로 측정해 좌우 안쪽 여백을 같게 한다. */
   const canvas=typeof document!=='undefined'?(noteMeasureCanvas ||=document.createElement('canvas')):null;
   const ctx=canvas?.getContext('2d');
-  if(ctx)ctx.font=`500 ${size}px ${FB}`;
+  if(ctx)ctx.font=`500 ${size}px ${noteFont(n)}`;
   const widthOf=line=>ctx?ctx.measureText(line).width:
     (TK_RE.test(line)?graphemes(line):[...line]).reduce((sum,ch)=>sum+(/[\uac00-\ud7a3\u3400-\u9fff]/.test(ch)?1:/[\u1780-\u17FF]/.test(ch)?.85:/[\u0E00-\u0E7F]/.test(ch)?.65:.62)*size,0);
   const width=Math.max(64,...lines.map(widthOf))+24;
@@ -6883,7 +6935,44 @@ function retainOrphanNotes(next,previous) {
     anchors:(n.anchors||[]).map(a=>fix(n,a)).filter(Boolean),
   }))};
 }
-function NoteLayer({notes,doc,hideId,selected,detail=true,onDown,onEdit,onBend,vis=ALL_ON}) {
+/* 캔버스 왼쪽 '원문' 목록 — 번역이 붙은 설명 박스의 원문을 박스 번호 순서대로 보여 준다(인쇄에는 나오지 않음) */
+function NoteSourceList({ li, top = 12, notes, selectedId, onPick, onShowInBox }) {
+  const [open, setOpen] = useState(() => { try { return localStorage.getItem("gs:noteSrcOpen") !== "0"; } catch { return true; } });
+  const [size, setSize] = useState(() => { try { return +localStorage.getItem("gs:noteSrcSize") || 13; } catch { return 13; } });
+  const save = (k, v) => { try { localStorage.setItem(k, String(v)); } catch {} };
+  const bs = { border: `1px solid ${T.rule}`, background: "#fff", color: T.ink2, borderRadius: 6, cursor: "pointer", fontSize: 11, fontWeight: 700, padding: "1px 6px", fontFamily: FB };
+  return (
+    <div data-noprint className="gs-note-src" onPointerDown={(e) => e.stopPropagation()} onWheel={(e) => e.stopPropagation()}
+      style={{ position: "absolute", zIndex: 7, left: 12, top, width: open ? 260 : "auto", maxHeight: `calc(100% - ${top + 78}px)`, display: "flex", flexDirection: "column",
+        background: "rgba(255,255,255,.96)", border: `1px solid ${NOTE_STROKE}`, borderRadius: 10, boxShadow: "0 4px 14px rgba(22,32,42,.12)", fontFamily: FB }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "6px 8px", borderBottom: open ? `1px solid ${T.rule}` : "none" }}>
+        <button type="button" onClick={() => { setOpen(!open); save("gs:noteSrcOpen", open ? "0" : "1"); }} style={{ ...bs, border: "none", padding: 0, background: "transparent", fontSize: 12.5, color: T.ink }}>
+          {open ? "▾" : "▸"} {tr(["Originals", "원문", "原文"], li)} <span style={{ color: T.mute, fontWeight: 500 }}>{notes.length}</span>
+        </button>
+        {open && <>
+          <span style={{ flex: 1 }} />
+          <button type="button" title={tr(["Smaller text", "글씨 작게", "縮小文字"], li)} onClick={() => { const v = Math.max(10, size - 1); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A−</button>
+          <button type="button" title={tr(["Larger text", "글씨 크게", "放大文字"], li)} onClick={() => { const v = Math.min(22, size + 1); setSize(v); save("gs:noteSrcSize", v); }} style={bs}>A+</button>
+        </>}
+      </div>
+      {open && <div style={{ overflowY: "auto", padding: "6px 8px", display: "grid", gap: 6 }}>
+        {notes.map((n, i) => (
+          <button type="button" key={n.id} onClick={() => onPick(n.id)}
+            style={{ display: "flex", gap: 7, alignItems: "flex-start", textAlign: "left", border: `1px solid ${selectedId === n.id ? T.pine : "transparent"}`, borderRadius: 7,
+              background: selectedId === n.id ? "#F2F6FA" : "transparent", padding: "4px 5px", cursor: "pointer", fontFamily: FB }}>
+            <span style={{ flexShrink: 0, width: 18, height: 18, borderRadius: 9, background: "#C9772E", color: "#fff", fontSize: 10.5, fontWeight: 700, display: "inline-flex", alignItems: "center", justifyContent: "center", marginTop: 1 }}>{i + 1}</span>
+            <span style={{ fontSize: size, color: T.ink, lineHeight: 1.45, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{noteSourceText(n) || "—"}</span>
+          </button>
+        ))}
+        <button type="button" onClick={onShowInBox} style={{ ...bs, fontWeight: 500, color: T.mute, justifySelf: "start" }}>{tr(["Show originals in the boxes too", "박스에 원문도 함께 보이기", "框內也顯示原文"], li)}</button>
+      </div>}
+    </div>
+  );
+}
+
+function NoteLayer({notes,doc,hideId,selected,detail=true,onDown,onEdit,onBend,vis=ALL_ON,badges=true}) {
+  /* 번역이 붙은 박스에는 차례 번호를 단다 — 캔버스 왼쪽 '원문' 목록의 번호와 같다 */
+  const numOf={}; if(badges&&!NOTE_SHOW_SRC) notes.filter(noteHasTr).forEach((n,i)=>{numOf[n.id]=i+1;});
   return <g data-note-layer="true">
     {notes.filter(n=>n.id!==hideId).map(n=>{
       const b=noteBounds(n),isSelected=selected===n.id,col=n.color||T.ink2;
@@ -6904,10 +6993,14 @@ function NoteLayer({notes,doc,hideId,selected,detail=true,onDown,onEdit,onBend,v
           aria-label={n.text} onPointerDown={e=>onDown?.(e,n)} onDoubleClick={e=>{e.stopPropagation();onEdit?.(n);}}
           onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();onEdit?.(n);}}}
           style={{cursor:onDown?'grab':'default',touchAction:'none'}} pointerEvents={onDown?'auto':'none'}>
-          <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={11} fill="#FCFEFF" fillOpacity={.98}
-            stroke={isSelected?T.pine:'#91A8BF'} strokeWidth={isSelected?1.8:1.15}/>
+          <rect x={b.x} y={b.y} width={b.w} height={b.h} rx={11} fill={NOTE_FILL} fillOpacity={.98}
+            stroke={isSelected?T.pine:NOTE_STROKE} strokeWidth={isSelected?1.8:1.15}/>
           <path d={`M ${b.x+8} ${b.y} H ${b.x+b.w-8}`} stroke={col} strokeWidth={2} opacity={.45} pointerEvents="none"/>
-          <text x={n.x} y={n.y} fontSize={b.size} fontFamily={FB} fontWeight={500} fill={col} pointerEvents="none">
+          {numOf[n.id]&&<g data-noprint="true" pointerEvents="none">
+            <circle cx={b.x-2} cy={b.y-2} r={9} fill="#C9772E" stroke="#fff" strokeWidth={1.5}/>
+            <text x={b.x-2} y={b.y+1.6} textAnchor="middle" fontSize={10} fontWeight={700} fontFamily={FB} fill="#fff">{numOf[n.id]}</text>
+          </g>}
+          <text x={n.x} y={n.y} fontSize={b.size} fontFamily={noteFont(n)} fontWeight={500} fill={col} pointerEvents="none">
             {b.lines.map((line,i)=><tspan key={i} x={n.x} dy={i?b.size*b.steps[i]:0}>{line}</tspan>)}
           </text>
         </g>
@@ -9816,6 +9909,7 @@ function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
   const { storyBlocks, ctxBlocks } = familyStoryBlocks(doc, li);
   const ts = Math.max(TEXT_SCALE_MIN, Math.min(TEXT_SCALE_MAX, doc.textScale || 1));
   CURRENT_TEXT_SCALE = ts;   // docBounds 아래에서 설명박스 크기를 셀 때도 같은 배율을 쓴다
+  NOTE_SHOW_SRC = !!doc.viewPrefs?.noteSrc;
   const tlgL = useMemo(() => tlgLayout(doc, 9, null), [doc]);
   const tlgIns = useMemo(() => insetLayout(doc, tlgL.width), [doc, tlgL.width]);
   const tlgW = tlgL.width;
@@ -9917,7 +10011,7 @@ function ExportScreen({ doc, setDoc, li, exportJSON, flash, onBackToDraw }) {
             {exTlg ? <g transform={`translate(${-tlgW/2},0)`}><Layers doc={doc} li={li} detail sel={null} showStory={false} showTL={false} tlg tlgScale={9} tlgWin={null} stdInset/></g>
               : <Layers doc={doc} li={li} detail sel={null} showStory={false} showTL={exChronology} tlg={false} tlgScale={9} tlgWin={null}/>}
             {!exTlg && doc.viewPrefs?.ink!==false && <InkLayer strokes={doc.ink||[]}/>}
-            {!exTlg && doc.viewPrefs?.note!==false && <NoteLayer doc={doc} notes={doc.notes||[]} vis={{...ALL_ON,...doc.viewPrefs}}/>}
+            {!exTlg && doc.viewPrefs?.note!==false && <NoteLayer doc={doc} notes={doc.notes||[]} vis={{...ALL_ON,...doc.viewPrefs}} badges={false}/>}
           </g>
         </svg>
         <PrintReport svgRef={svgRef} paper={PAPER_SIZES[paper]} fontPt={minPt} doc={doc} li={li}

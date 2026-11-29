@@ -46,8 +46,16 @@ const thai = noteBounds({ text: THAI, x: 0, y: 0 });
 assert.ok(Array.from(thai.steps).every((s) => s === 1.75));
 assert.ok(Math.abs(thai.h - (thai.lines.length * 1.75 * 12 + 18)) < 1e-9);
 const mixed = noteBounds({ text: `한국어 문장입니다\n\u200B${THAI}`, x: 0, y: 0 });
-assert.equal(mixed.steps[0], 1.4);
-assert.equal(Array.from(mixed.steps).at(-1), 1.75);
+/* 번역이 붙은 박스에는 기본으로 번역만 보인다(원문은 캔버스 왼쪽 목록에) */
+assert.ok(Array.from(mixed.lines).every((l) => !l.includes("한국어")), "original hidden in the box");
+assert.ok(Array.from(mixed.steps).every((s) => s === 1.75));
+vm.runInContext("NOTE_SHOW_SRC = true;", ctx);
+const both = noteBounds({ text: `한국어 문장입니다\n\u200B${THAI}`, x: 0, y: 0 });
+assert.equal(both.steps[0], 1.4);
+assert.equal(Array.from(both.steps).at(-1), 1.75);
+vm.runInContext("NOTE_SHOW_SRC = false;", ctx);
+/* 박스 폭(n.wrap)을 넓히면 줄이 줄어든다 */
+assert.ok(noteBounds({ text: THAI, x: 0, y: 0, wrap: 2 }).lines.length < thai.lines.length);
 assert.ok(thai.w > 64 && thai.w < 320, `Thai box width sane: ${thai.w}`);
 assert.ok(noteBounds({ text: KHMER, x: 0, y: 0 }).w < 320);
 console.log("✓ Thai/Khmer note wrapping keeps marks attached, keeps all text, respects widths; Korean/English wrapping unchanged; line spacing per script");
