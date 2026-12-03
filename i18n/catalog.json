@@ -1,6 +1,6 @@
 {
  "generatedFrom": "src/App.jsx",
- "count": 1118,
+ "count": 1142,
  "items": [
   {
    "en": "Genogram Studio",
@@ -4513,6 +4513,26 @@
    "ambiguous": false
   },
   {
+   "en": "Translating…",
+   "ko": "번역 중…",
+   "zh": "翻譯中…",
+   "section": "Editor",
+   "words": 1,
+   "tier": 1,
+   "uses": 2,
+   "ambiguous": false
+  },
+  {
+   "en": "Translation failed — the original was kept",
+   "ko": "번역 실패 — 원문을 그대로 두었습니다",
+   "zh": "翻譯失敗 — 已保留原文",
+   "section": "Editor",
+   "words": 7,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
    "en": "Click a space to place a note",
    "ko": "설명 박스를 놓을 빈 곳을 누르세요",
    "zh": "點選空白處放置說明框",
@@ -4673,6 +4693,16 @@
    "ambiguous": false
   },
   {
+   "en": "Zoom",
+   "ko": "확대·축소",
+   "zh": "縮放",
+   "section": "Editor",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
    "en": " people",
    "ko": "명",
    "zh": " 人",
@@ -4749,7 +4779,7 @@
    "section": "Editor",
    "words": 2,
    "tier": 1,
-   "uses": 1,
+   "uses": 2,
    "ambiguous": false
   },
   {
@@ -4759,7 +4789,37 @@
    "section": "Editor",
    "words": 2,
    "tier": 1,
+   "uses": 2,
+   "ambiguous": false
+  },
+  {
+   "en": "Narrower box",
+   "ko": "박스 좁게",
+   "zh": "框變窄",
+   "section": "Editor",
+   "words": 2,
+   "tier": 1,
    "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Wider box",
+   "ko": "박스 넓게",
+   "zh": "框變寬",
+   "section": "Editor",
+   "words": 2,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Font",
+   "ko": "글꼴",
+   "zh": "字型",
+   "section": "Editor",
+   "words": 1,
+   "tier": 1,
+   "uses": 2,
    "ambiguous": false
   },
   {
@@ -4858,6 +4918,26 @@
    "zh": "說明顏色",
    "section": "Editor",
    "words": 2,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Box width",
+   "ko": "박스 폭",
+   "zh": "框寬",
+   "section": "Editor",
+   "words": 2,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Show the original text in boxes too (otherwise only the translation shows; originals are listed on the left)",
+   "ko": "박스에 원문도 함께 보이기 (끄면 박스에는 번역만, 원문은 왼쪽 목록에)",
+   "zh": "框內也顯示原文（關閉時框內只顯示翻譯，原文列在左側）",
+   "section": "Editor",
+   "words": 18,
    "tier": 1,
    "uses": 1,
    "ambiguous": false
@@ -8843,6 +8923,56 @@
    "ambiguous": false
   },
   {
+   "en": "Sans",
+   "ko": "고딕",
+   "zh": "黑體",
+   "section": "NOTE_FONTS",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Serif",
+   "ko": "명조",
+   "zh": "明體",
+   "section": "NOTE_FONTS",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Handwriting",
+   "ko": "손글씨",
+   "zh": "手寫",
+   "section": "NOTE_FONTS",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Originals",
+   "ko": "원문",
+   "zh": "原文",
+   "section": "NoteSourceList",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Show originals in the boxes too",
+   "ko": "박스에 원문도 함께 보이기",
+   "zh": "框內也顯示原文",
+   "section": "NoteSourceList",
+   "words": 6,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
    "en": "Chinese voice",
    "ko": "중국어 발음",
    "zh": "中文發音",
@@ -9440,6 +9570,76 @@
    "words": 2,
    "tier": 1,
    "uses": 2,
+   "ambiguous": false
+  },
+  {
+   "en": "Menu language — buttons and panels you use",
+   "ko": "메뉴 언어 — 상담가가 쓰는 단추와 패널",
+   "zh": "選單語言 — 您使用的按鈕與面板",
+   "section": "AppInner",
+   "words": 8,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Menu",
+   "ko": "메뉴",
+   "zh": "選單",
+   "section": "AppInner",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Menu language",
+   "ko": "메뉴 언어",
+   "zh": "選單語言",
+   "section": "AppInner",
+   "words": 2,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Same as genogram",
+   "ko": "가계도와 같게",
+   "zh": "與家系圖相同",
+   "section": "AppInner",
+   "words": 3,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Genogram language — canvas, counseling notes and print",
+   "ko": "가계도 언어 — 캔버스·상담 내용·인쇄",
+   "zh": "家系圖語言 — 畫布、諮商內容與列印",
+   "section": "AppInner",
+   "words": 8,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Genogram",
+   "ko": "가계도",
+   "zh": "家系圖",
+   "section": "AppInner",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Genogram language",
+   "ko": "가계도 언어",
+   "zh": "家系圖語言",
+   "section": "AppInner",
+   "words": 2,
+   "tier": 1,
+   "uses": 1,
    "ambiguous": false
   },
   {
@@ -10253,16 +10453,6 @@
    "ambiguous": false
   },
   {
-   "en": "Translating…",
-   "ko": "번역 중…",
-   "zh": "翻譯中…",
-   "section": "InterpreterSection",
-   "words": 1,
-   "tier": 1,
-   "uses": 1,
-   "ambiguous": false
-  },
-  {
    "en": "Translation failed: ",
    "ko": "번역 실패: ",
    "zh": "翻譯失敗：",
@@ -10498,6 +10688,56 @@
    "zh": "確認文字後翻譯",
    "section": "InterpreterSection",
    "words": 4,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Used only for Thai polite endings (ครับ / ค่ะ)",
+   "ko": "태국어 존댓말 어미(ครับ / ค่ะ)를 고르는 데만 씁니다",
+   "zh": "僅用於泰語敬語語尾（ครับ / ค่ะ）",
+   "section": "InterpreterSection",
+   "words": 9,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Counsellor (Thai endings)",
+   "ko": "상담사(태국어 어미)",
+   "zh": "諮商師（泰語語尾）",
+   "section": "InterpreterSection",
+   "words": 3,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Not set",
+   "ko": "지정 안 함",
+   "zh": "不指定",
+   "section": "InterpreterSection",
+   "words": 2,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Male · ครับ",
+   "ko": "남성 · ครับ",
+   "zh": "男性 · ครับ",
+   "section": "InterpreterSection",
+   "words": 3,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Female · ค่ะ",
+   "ko": "여성 · ค่ะ",
+   "zh": "女性 · ค่ะ",
+   "section": "InterpreterSection",
+   "words": 3,
    "tier": 1,
    "uses": 1,
    "ambiguous": false

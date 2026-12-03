@@ -7212,21 +7212,26 @@ async function gptTranslateRaw(text, fromLabel, toLabel, ctx = "", opts = {}) {
   try { return await gptTranslateCall(text, fromLabel, toLabel, ctx, opts); }
   catch (e) { if (e && e.status == null && !(e instanceof TypeError)) { e.status = 0; e.msg = e.msg || String(e.message || e); } throw e; }
 }
+/* 상담사 성별 — 태국어로 번역할 때 존댓말 어미(ครับ/ค่ะ)를 고르는 데만 쓴다. 통역 음성 설정에서 정한다. */
+function counselorGender() {
+  try { const g = JSON.parse(localStorage.getItem("gs:interpreter-settings") || "{}").gender; return g === "male" || g === "female" ? g : ""; } catch { return ""; }
+}
 async function gptTranslateCall(text, fromLabel, toLabel, ctx = "", opts = {}) {
   const tier = opts.tier || effTier(opts.use || "strip");
   const gl = getUserGlossary();
+  const gender = opts.gender !== undefined ? opts.gender : counselorGender();   // 내담자 말을 옮길 때는 ""(지정 안 함)
   const t0 = nowMs();
   const resp = await aiFetch("/.netlify/functions/gpt-translate", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, from: fromLabel, to: toLabel, context: ctx, tier, ...(opts.use === "interp" ? { live: true } : {}), ...(gl.length ? { glossary: gl } : {}) }),
+    body: JSON.stringify({ text, from: fromLabel, to: toLabel, context: ctx, tier, ...(gender ? { gender } : {}), ...(opts.use === "interp" ? { live: true } : {}), ...(gl.length ? { glossary: gl } : {}) }),
   });
   if (!resp.ok) { let msg = ""; try { msg = (await resp.json()).error || ""; } catch {} const e = new Error("gpt-translate " + resp.status); e.status = resp.status; e.msg = msg; throw e; }
   const type = resp.headers.get("content-type") || "";
   if (!type.includes("json")) { const e = new Error("gpt-translate: not json"); e.status = resp.status; e.msg = "not_json"; throw e; }
   const data = await resp.json();
   if (!data.result) { const e = new Error("gpt-translate: empty result"); e.status = resp.status; e.msg = "empty_result"; throw e; }
-  const meta = { ms: Math.round(nowMs() - t0), sms: data.ms, model: data.model || "", tier: data.tier || tier, fast: !!data.fast };
+  const meta = { ms: Math.round(nowMs() - t0), sms: data.ms, model: data.model || "", tier: data.tier || tier, fast: !!data.fast, ai: data.ai || "" };
   if (!opts.silent) reportMeta(meta);
   return { text: data.result, ...meta };
 }
@@ -7251,7 +7256,9 @@ async function deeplTranslate(text, toLi) {
 }
 
 /* 음성 인식 — MediaRecorder로 녹음 후 Whisper로 전송 */
-async function whisperSTT(blob, langCode) {
+/* translate: { from, to, gender } — 주면 서버가 받아쓰기에 이어 번역까지 해서 함께 돌려준다(왕복 한 번 줄임).
+   돌려주는 값: { text, translation? } — translation이 없으면 앱이 예전처럼 따로 번역한다. */
+async function whisperSTT(blob, langCode, translate = null) {
   const bytes = new Uint8Array(await blob.arrayBuffer());
   /* String.fromCharCode(...bytes)는 몇십 KB만 넘어도 스택이 넘쳐 긴 발화에서 실패했다 — 나눠서 변환한다 */
   let bin = "";
@@ -7260,11 +7267,13 @@ async function whisperSTT(blob, langCode) {
   const resp = await aiFetch("/.netlify/functions/whisper", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ audio: b64, lang: langCode, mime: blob.type || "audio/webm" }),
+    body: JSON.stringify({ audio: b64, lang: langCode, mime: blob.type || "audio/webm", glossary: getUserGlossary(),
+      ...(translate ? { translate: { ...translate, tier: effTier("interp") } } : {}) }),
   });
   if (!resp.ok) throw new Error("STT failed");
-  const { text } = await resp.json();
-  return text;
+  const data = await resp.json();
+  const tr0 = data.translation && typeof data.translation.result === "string" && data.translation.result.trim() ? data.translation : null;
+  return { text: data.text || "", translation: tr0 };
 }
 
 /* ── 문장 나누기 ─────────────────────────────────────────────────────
@@ -7593,7 +7602,7 @@ function aiErrorText(err, li) {
 /* ── 긴 글을 문장 단위로 번역 ────────────────────────────────────────
    앞 문장부터 차례로 결과를 알려 주므로 첫 문장이 먼저 보이고 먼저 읽힌다.
    앞의 두 문장은 맥락으로 함께 보낸다(한국어는 주어를 자주 생략한다). */
-async function translateSeq(text, fromLabel, toLabel, { concurrency = 3, onSentence, use = "strip" } = {}) {
+async function translateSeq(text, fromLabel, toLabel, { concurrency = 3, onSentence, use = "strip", gender } = {}) {
   const { done, tail } = splitSentences(text);
   const sents = tail ? [...done, tail] : done;
   if (!sents.length) return [];
@@ -7605,7 +7614,7 @@ async function translateSeq(text, fromLabel, toLabel, { concurrency = 3, onSente
       const i = next++;
       if (i >= sents.length) return;
       const ctx = sents.slice(Math.max(0, i - 2), i).join(" ");
-      try { out[i] = { text: await gptTranslateStrict(sents[i], fromLabel, toLabel, ctx, { use }), failed: false }; }
+      try { out[i] = { text: await gptTranslateStrict(sents[i], fromLabel, toLabel, ctx, { use, gender }), failed: false }; }
       catch (err) { out[i] = { text: sents[i], failed: true, err }; }
       flush();
     }
@@ -9165,6 +9174,16 @@ function InterpreterSection({ li, px, cfg, setC, open }) {
   const chunksRef = useRef([]);
   useEffect(() => () => { Speaker.stop(); const mr = mediaRef.current; if (mr) { mr.onstop = null; if (mr.state !== "inactive") mr.stop(); mr.stream.getTracks().forEach((tk) => tk.stop()); } }, []);          // 통역 부분을 가리면 읽던 것도 멈춘다
 
+  /* 받아쓰기와 함께 온 번역을 그대로 보여 주고, 문장마다 차례로 읽는다 */
+  const showReady = (who, translation, toIdx) => {
+    (who === "me" ? setMyTrans : setTheirTrans)(translation.result);
+    reportMeta({ ms: translation.ms, sms: translation.ms, model: translation.model || "", tier: translation.tier || "", fast: !!translation.fast, ai: translation.ai || "" });
+    setStatus("");
+    if (cfg.autoRead) {
+      const { done, tail } = splitSentences(translation.result);
+      [...done, ...(tail ? [tail] : [])].forEach((s) => Speaker.say(s, LANG_CODE[toIdx], voice));
+    }
+  };
   /* 말한 것(또는 친 것)을 문장 단위로 번역해 보여 주고 읽는다. 긴 말도 첫 문장이 먼저 나오고 먼저 읽힌다. */
   const deliver = async (who, text, id = operation.current) => {
     setStatus(t("Translating…", "번역 중…", "翻譯中…"));
@@ -9175,7 +9194,7 @@ function InterpreterSection({ li, px, cfg, setC, open }) {
     let anyFail = false;
     setTr("");
     await translateSeq(text, GPT_LANG[fromIdx], GPT_LANG[toIdx], {
-      use: "interp",
+      use: "interp", gender: who === "me" ? (cfg.gender || "") : "",
       onSentence: (i, tx, failed, err) => {
         if (!alive.current || id !== operation.current) return;
         if (failed) { anyFail = true; setStatus(t("Translation failed: ", "번역 실패: ", "翻譯失敗：") + aiErrorText(err, li)); }
@@ -9207,10 +9226,16 @@ function InterpreterSection({ li, px, cfg, setC, open }) {
         if (!alive.current || id !== operation.current) return;
         setRecording(null); setBusy(true); setStatus(t("Recognizing speech…", "음성 인식 중…", "語音辨識中…"));
         try {
-          const heard = await whisperSTT(new Blob(chunks, { type: mr.mimeType || "audio/webm" }), LANG_CODE[who === "me" ? myLang : theirLang]);
+          const fromIdx = who === "me" ? myLang : theirLang, toIdx = who === "me" ? theirLang : myLang;
+          const inline = !cfg.review && fromIdx !== toIdx
+            ? { from: GPT_LANG[fromIdx], to: GPT_LANG[toIdx], ...(who === "me" && cfg.gender ? { gender: cfg.gender } : {}) } : null;
+          const { text: heard, translation } = await whisperSTT(new Blob(chunks, { type: mr.mimeType || "audio/webm" }), LANG_CODE[fromIdx], inline);
           if (!alive.current || id !== operation.current) return;
           if (who === "me") setMyText(heard); else setTheirText(heard);
-          if (!cfg.review && heard.trim()) await deliver(who, heard, id);
+          if (!cfg.review && heard.trim()) {
+            if (translation) showReady(who, translation, toIdx);
+            else await deliver(who, heard, id);
+          }
           if (cfg.review) setStatus(t("Review the recognized text, then translate.", "인식된 말을 확인·수정한 뒤 번역해 주세요.", "確認並修改辨識文字後再翻譯。"));
         } catch (e) { if (alive.current && id === operation.current) setStatus(t("Speech processing failed. Please retry.", "음성 처리에 실패했습니다. 다시 시도해 주세요.", "語音處理失敗，請重試。")); }
         finally { if (alive.current && id === operation.current) setBusy(false); }
@@ -9332,6 +9357,12 @@ function InterpreterSection({ li, px, cfg, setC, open }) {
           <VoiceSettings li={li} />
           <label><input type="checkbox" checked={cfg.autoRead} onChange={(e) => setC({ autoRead: e.target.checked })} />{t("Read after translation", "번역 후 자동 읽기", "翻譯後朗讀")}</label>
           <label><input type="checkbox" checked={cfg.review} onChange={(e) => setC({ review: e.target.checked })} />{t("Review speech before translating", "말한 내용 확인 후 번역", "確認文字後翻譯")}</label>
+          <label title={t("Used only for Thai polite endings (ครับ / ค่ะ)", "태국어 존댓말 어미(ครับ / ค่ะ)를 고르는 데만 씁니다", "僅用於泰語敬語語尾（ครับ / ค่ะ）")}>{t("Counsellor (Thai endings)", "상담사(태국어 어미)", "諮商師（泰語語尾）")}{" "}
+            <select value={cfg.gender || ""} onChange={(e) => setC({ gender: e.target.value })}>
+              <option value="">{t("Not set", "지정 안 함", "不指定")}</option>
+              <option value="male">{t("Male · ครับ", "남성 · ครับ", "男性 · ครับ")}</option>
+              <option value="female">{t("Female · ค่ะ", "여성 · ค่ะ", "女性 · ค่ะ")}</option>
+            </select></label>
           <button onClick={() => Speaker.stop()}>{t("Stop audio", "읽기 멈춤", "停止朗讀")}</button>
           <button onClick={changeUserCode} title={t("Switch to a different user's access code on this device", "이 기기에서 다른 사용자의 접근 코드로 바꿉니다", "在此裝置切換為其他使用者的存取碼")}>{t("Change user code", "사용자 코드 변경", "更換使用者代碼")}</button>
         </div>
