@@ -45,7 +45,7 @@ npm run dev            # 개발(통역판 모드)
   - 같은 기기를 여러 사람이 돌아가며 쓰면 번역창·통역창 설정의 **사용자 코드 변경**으로 기기에 저장된 코드만 바꿉니다(가계도 데이터는 그대로).
   - 과거에 공용 키로 이미 쓴 비용은 소급해서 나눌 수 없고, Netlify 호스팅 요금은 이 방식에 포함되지 않습니다.
 
-  **두 방식 공통 선택 환경변수**: `OPENAI_TRANSLATE_MODEL`, `OPENAI_TRANSLATE_EFFORT`, `OPENAI_TTS_MODEL`, `OPENAI_TTS_VOICE`, `OPENAI_STT_MODEL`
+  **두 방식 공통 선택 환경변수**: `OPENAI_TRANSLATE_MODEL`, `OPENAI_TRANSLATE_EFFORT`, `OPENAI_REALTIME_TTS_MODEL`, `OPENAI_TTS_VOICE`, `OPENAI_STT_MODEL`
 - 화면 왼쪽 아래의 "기본판 · 해시" / "통역판 · 해시"로 두 사이트의 버전이 같은지 확인합니다.
 
 ## 저장된 사례

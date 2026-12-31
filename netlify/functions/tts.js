@@ -2,16 +2,20 @@
    · 중국어: zh:"tw"(기본)는 ElevenLabs 대만 목소리, zh:"cn"은 OpenAI 북경 표준어(普通話).
    · 한국어·영어: voice:"eleven"(기본)이면 ElevenLabs 중년 남성 목소리, voice:"openai"면 OpenAI.
    · 프랑스어·태국어·크메르어: OpenAI.
+   OpenAI 목소리는 gpt-realtime-2.1-mini로 만든다(_realtime-tts.js). 예전 모델 gpt-4o-mini-tts·tts-1은 2027-01-06에 끝난다.
    실패하면 다른 목소리로 바꾸지 않고 오류(reason)를 돌려준다 — 화면이 멈추고 까닭을 알린다.
-   환경변수: OPENAI_API_KEY(필수) · OPENAI_TTS_MODEL · OPENAI_TTS_VOICE · ELEVENLABS_API_KEY · ELEVENLABS_MODEL
+   환경변수: OPENAI_API_KEY(필수) · OPENAI_REALTIME_TTS_MODEL · OPENAI_TTS_VOICE · ELEVENLABS_API_KEY · ELEVENLABS_MODEL
    목소리 ID: ELEVENLABS_KOREAN_VOICE_ID · ELEVENLABS_ENGLISH_VOICE_ID · ELEVENLABS_TAIWAN_VOICE_ID (Netlify 환경변수에서만 읽는다)
+   예전 OPENAI_TTS_MODEL은 더 쓰지 않는다(남아 있어도 무시한다).
    USER_ACCOUNTS가 설정되어 있으면 OPENAI_API_KEY 대신 사용자 계정별 키를 쓴다(_util.resolveAccount).  */
 const { json, parseBody, resolveAccount } = require("./_util");
 
-const MODEL = process.env.OPENAI_TTS_MODEL || "gpt-4o-mini-tts";
-const VOICE = process.env.OPENAI_TTS_VOICE || "marin";
-/* 앱의 설정에서 고를 수 있는 OpenAI 목소리. 목록에 없는 값이 오면 무시하고 기본값을 쓴다. */
-const OPENAI_VOICES = new Set(["marin", "cedar", "coral", "nova", "alloy", "sage", "ash", "ballad", "echo", "fable", "onyx", "shimmer", "verse"]);
+const { realtimeSpeak } = require("./_realtime-tts");
+
+/* 실시간 모델이 낼 수 있는 목소리. 목록에 없는 값(예전의 nova·fable·onyx 등)이 오면 기본값을 쓴다. */
+const OPENAI_VOICES = new Set(["marin", "cedar", "coral", "alloy", "sage", "ash", "ballad", "echo", "shimmer", "verse"]);
+const ENV_VOICE = (process.env.OPENAI_TTS_VOICE || "").trim().toLowerCase();
+const VOICE = OPENAI_VOICES.has(ENV_VOICE) ? ENV_VOICE : "marin";
 
 /* 언어마다 어떻게 읽을지 지시한다. 상담 자리이므로 차분하고 또렷하게. */
 const STYLE = {
@@ -59,19 +63,6 @@ async function elevenVoice(v, text, speed) {
   }
 }
 
-async function speak(key, body) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), 25000);
-  try {
-    return await fetch("https://api.openai.com/v1/audio/speech", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-      signal: ctl.signal,
-    });
-  } finally { clearTimeout(timer); }
-}
-
 exports.handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "POST only" });
 
@@ -90,22 +81,21 @@ exports.handler = async (event) => {
   if (lang === "zh" && req.zh !== "cn") return elevenVoice(EL_VOICES.tw, input, speed);
   if ((lang === "ko" || lang === "en") && req.voice !== "openai") return elevenVoice(EL_VOICES[lang], input, speed);
 
-  /* 목소리는 하나만 쓴다 — 실패해도 다른 목소리로 바꾸지 않는다 */
-  const model = lang === "zh" && !/^gpt-4o-mini-tts/.test(MODEL) ? "gpt-4o-mini-tts" : MODEL;   // 발음 지시를 따르는 모델
-  const tries = [{ model, voice: oaVoice, instructions: STYLE[lang] }];
-  let status = 0;
-  try {
-    for (const t of tries) {
-      const resp = await speak(key, { ...t, input, speed, response_format: "mp3" });
-      if (resp.ok) {
-        const buf = Buffer.from(await resp.arrayBuffer());
-        return { statusCode: 200, headers: { "Content-Type": "audio/mpeg", "X-TTS-Model": t.model, "X-Voice-Provider": lang === "zh" ? "openai-cn" : "openai" }, body: buf.toString("base64"), isBase64Encoded: true };
-      }
-      status = resp.status;
-      const err = await resp.text().catch(() => "");
-      console.error("TTS", t.model, t.voice, resp.status, err.slice(0, 200));
-      if (resp.status === 401 || resp.status === 403) break;
+  /* 목소리는 하나만 쓴다 — 실패해도 다른 목소리로 바꾸지 않는다.
+     글을 그대로 읽지 않았거나 연결이 잠깐 끊긴 때만, 시간이 남아 있으면 같은 목소리로 한 번 더 해 본다. */
+  const started = Date.now();
+  let reason = "openai_network";
+  for (let i = 0; i < 2; i++) {
+    const left = 24000 - (Date.now() - started);
+    if (i && left < 10000) break;
+    try {
+      const out = await realtimeSpeak({ key, text: input, style: STYLE[lang], voice: oaVoice, speed, timeoutMs: left });
+      return { statusCode: 200, headers: { "Content-Type": out.type, "Cache-Control": "no-store", "X-TTS-Model": out.model, "X-Voice-Provider": lang === "zh" ? "openai-cn" : "openai" }, body: out.audio.toString("base64"), isBase64Encoded: true };
+    } catch (e) {
+      reason = e.reason || "openai_network";
+      console.error("TTS", lang, oaVoice, reason);
+      if (!["openai_not_verbatim", "openai_network", "openai_closed", "openai_empty_audio"].includes(reason)) break;
     }
-  } catch (e) { console.error(e); }
-  return json(502, { error: "tts failed", status, reason: status ? `openai_${status}` : "openai_network" });
+  }
+  return json(502, { error: "tts failed", reason });
 };
