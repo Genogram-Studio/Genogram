@@ -5,6 +5,8 @@ import { FONT_STEPS, stepFont, fitInkShape, shapePath, inkBounds, inkHit, findNo
 import React, { useState, useRef, useMemo, useEffect, useCallback, createContext, useContext } from "react";
 import { HAS_AI, EDITION, BUILD, FULL_URL } from "./edition.js";
 import LectureMemo from "./LectureMemo.jsx";
+import { useGenogramShare, SharePanel, GenogramViewer } from "./GenogramShare.jsx";   // 가계도 실시간 공유(상대방은 보기만)
+import { readShareLink } from "./liveShareDoc.js";
 import { LANGS, BASE_LANG_COUNT, packText, langIndexOf } from "./locales.js";   // 화면 언어 목록과 언어팩(locales/xx.json)
 import { GLOSSARY } from "../glossary/glossary.js";       // 기본 용어집(번역 띠 ⚙에서 볼 수 있다). 서버는 같은 원본의 사본(_glossary.js)을 쓴다.
 
@@ -3178,7 +3180,7 @@ function docBounds(doc, opts = {}) {
 }
 
 /* ══ editor ═════════════════════════════════════════════════════ */
-function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpenFile, loadCase, deleteCase, flash, undo, redo, canUndo, canRedo, templateRef, panelRef, noteBridge, toolHidden }) {
+function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpenFile, loadCase, deleteCase, flash, undo, redo, canUndo, canRedo, templateRef, panelRef, noteBridge, toolHidden, onDetail }) {
   const [view, setView] = useState({ x: 460, y: 150, k: 0.85 });
   const [mode, setMode] = useState("select");
   /* 덧쓰기 — 펜 모드, 색, 굵기, 형광펜 여부, 지우개 */
@@ -3238,6 +3240,7 @@ function Editor({ doc, setDoc, li, docLi = li, cases, storageOK, openSave, onOpe
   const [sel, setSel] = useState(null);
   const [tab, setTab] = useState("detail");
   const [detail, setDetail] = useState(true);
+  useEffect(() => { onDetail?.(detail); }, [detail, onDetail]);   // 실시간 공유가 '자세히'를 따라간다
   const [showStory, setShowStory] = useState(true);
   const [showTL, setShowTL] = useState(false);
   const [tlg, setTlg] = useState(false);
@@ -7693,7 +7696,27 @@ class Guard extends React.Component {
   }
 }
 
+/* ?gview=방코드#열쇠 — 실시간 공유 링크로 들어온 상대방. 편집 앱(저장·임시저장 포함)을 아예 띄우지 않는다. */
+const GENO_LINK = HAS_AI && typeof location !== "undefined" ? readShareLink(location) : null;
+/* 보는 화면은 휴대폰이 많다 — 편집 화면의 넉넉한 여백(docBounds) 대신 그림에 바짝 맞춘다 */
+const viewerBounds = (d) => {
+  const boxes = [...d.people.map((p) => ({ x: p.x - 95, y: p.y - 60, w: 190, h: 185 })), ...(d.notes || []).map(noteBounds), ...(d.ink || []).map(inkBounds)];
+  if (!boxes.length) return docBounds(d);
+  const x = Math.min(...boxes.map((b) => b.x)) - 20, y = Math.min(...boxes.map((b) => b.y)) - 20;
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) + 20 - x, h: Math.max(...boxes.map((b) => b.y + b.h)) + 20 - y };
+};
+const viewerScene = (d, { li, detail, k }) => {
+  const vis = { ...ALL_ON, ...(d.viewPrefs || {}) };
+  return (<>
+    {svgDefs()}
+    <Layers doc={d} li={li} detail={detail} sel={null} showStory={false} showTL={false} vis={vis} viewK={k} />
+    {vis.ink && <InkLayer strokes={d.ink || []} />}
+    {vis.note && <NoteLayer notes={d.notes || []} doc={d} detail={detail} vis={vis} badges={false} />}
+  </>);
+};
+
 export default function App() {
+  if (HAS_AI && GENO_LINK) return <Guard><GenogramViewer api={genoLive} room={GENO_LINK.room} linkKey={GENO_LINK.key} tr={tr} langIndex={langIndexOf} prepare={withDefaults} bounds={viewerBounds} renderScene={viewerScene} /></Guard>;
   return <Guard><AppInner /></Guard>;
 }
 
@@ -7813,6 +7836,27 @@ function AppInner() {
       : h));
   }, []);
   const canUndo = hist.past.length > 0, canRedo = hist.future.length > 0;
+
+  /* ── 가계도 실시간 공유 — 상대방은 보기만 한다 ── */
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareDetail, setShareDetail] = useState(true);
+  const share = useGenogramShare({ api: HAS_AI ? genoLive : null, doc, vis: { ...ALL_ON, ...(doc.viewPrefs || {}) }, detail: shareDetail,
+    lang: (LANGS[li] || LANGS[1]).id, scope: docEpoch,
+    onEnded: (why) => { setShareOpen(false); flash(why === "switched"
+      ? tr(["Live sharing ended because another genogram was opened.", "다른 가계도를 열어 실시간 공유를 끝냈습니다.", "已開啟另一個家系圖，即時分享已結束。"], uiLi)
+      : tr(["Live sharing has ended. Start again to send a new link.", "실시간 공유가 끝났습니다. 다시 시작하면 새 링크가 나옵니다.", "即時分享已結束。重新開始會產生新連結。"], uiLi)); } });
+  const startShare = async () => {
+    if (!(await share.start())) flash(tr(["Could not start live sharing. Check the access code and network.", "실시간 공유를 시작하지 못했습니다. 접근 코드와 인터넷 연결을 확인해 주세요.", "無法開始即時分享，請確認存取碼與網路。"], uiLi));
+  };
+  const stopShare = async () => {
+    setShareOpen(false);
+    flash((await share.stop())
+      ? tr(["Live sharing ended. The shared copy was deleted.", "실시간 공유를 끝내고 공유한 내용을 지웠습니다.", "已結束即時分享並刪除分享內容。"], uiLi)
+      : tr(["Sharing stopped, but the server did not answer. The shared copy will be deleted automatically within a few hours.", "공유를 멈췄지만 서버가 답하지 않았습니다. 공유한 내용은 몇 시간 안에 자동으로 지워집니다.", "已停止分享，但伺服器沒有回應。分享內容將在數小時內自動刪除。"], uiLi));
+  };
+  /* 홈으로 나가면 끝낸다 — 공유 중이라는 표시가 없는 화면에서 계속 나가지 않게 */
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (screen === "home" && share.active) stopShare(); }, [screen, share.active]);
 
   /* ── automatic draft keeping ──────────────────────────────────
      The working document is written to local storage a moment after
@@ -8068,6 +8112,7 @@ function AppInner() {
             {/* 사례당 한 번 쓰는 일들 — 새로 시작하고, 저장하고, 분석한다 */}
 
             {HAS_AI && screen === "draw" && <TopChip onClick={() => setLangTab((v) => (v ? null : lastLangTab.current))}>🌐 {tr(["Translate · Interpret","번역 · 통역","翻譯 · 口譯"], uiLi)}</TopChip>}
+            {HAS_AI && (screen === "draw" || share.active) && <TopChip on={share.active} onClick={() => setShareOpen(true)}>{share.active ? "● " : "📡 "}{share.active ? tr(["Sharing", "공유 중", "分享中"], uiLi) : tr(["Live sharing", "실시간 공유", "即時分享"], uiLi)}</TopChip>}
             {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🌐 {tr(["Translate","번역","翻譯"], uiLi)}</TopChip>}
             {!HAS_AI && screen === "draw" && <TopChip faded onClick={() => setTeaserOpen(true)}>🎤 {tr(["Interpret","통역","口譯"], uiLi)}</TopChip>}
             {/* 파일 메뉴 — 저장·불러오기·인쇄처럼 '사례 파일을 다루는 일'을 한 군데로 모은다.
@@ -8155,6 +8200,11 @@ function AppInner() {
           .gs-language-dock { width: 410px; flex-shrink: 0; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding: 8px; background: #eef2f6; overflow: auto; border-left: 1px solid #ccd5df; }
           .gs-language-dock > .gs-docked { min-height: 230px; flex: 1; }
           .gs-docked button { min-height: 30px; }
+          /* 아이패드 너비에서 '실시간 공유' 단추 때문에 머리줄이 두 줄이 되지 않게 */
+          @media (min-width: 920px) and (max-width: 1160px) {
+            .gs-app-header input { width: 110px !important; }
+            .gs-app-header > button:first-child span { display: none; }
+          }
           @media (max-width: 1200px) {
             .gs-workspace { flex-direction: column; }
             .gs-language-dock { width: auto; height: 44dvh; flex-shrink: 0; flex-direction: row; border-left: 0; border-top: 1px solid #ccd5df; }
@@ -8182,7 +8232,7 @@ function AppInner() {
             resumeDraft={doc.people.length ? () => setScreen("draw") : resumeDraft}
             dropDraft={doc.people.length ? () => { resetDoc(emptyDoc()); storage?.delete("gs:draft").catch(() => {}); } : dropDraft}
             autosaveOn={autosaveOn} setAutosave={setAutosave} deleteAllOnDevice={deleteAllOnDevice} />}
-          {screen === "draw" && <Editor key={docEpoch} doc={doc} setDoc={setDoc} li={uiLi} docLi={li} cases={cases} storageOK={storageOK} openSave={() => requestSave()} onOpenFile={openCaseFile} loadCase={loadCase} deleteCase={deleteCase} flash={flash} templateRef={templateRef} panelRef={panelRef} noteBridge={noteBridge} toolHidden={toolHidden}
+          {screen === "draw" && <Editor key={docEpoch} doc={doc} setDoc={setDoc} li={uiLi} docLi={li} cases={cases} storageOK={storageOK} openSave={() => requestSave()} onOpenFile={openCaseFile} loadCase={loadCase} deleteCase={deleteCase} flash={flash} templateRef={templateRef} panelRef={panelRef} noteBridge={noteBridge} toolHidden={toolHidden} onDetail={setShareDetail}
             undo={undo} redo={redo} canUndo={canUndo} canRedo={canRedo} />}
           {screen === "export" && <ExportScreen doc={doc} setDoc={setDoc} li={uiLi} docLi={li} exportJSON={exportJSON} flash={flash} onBackToDraw={() => setScreen("draw")} />}
             {screen === "analysis" && <AnalysisScreen doc={doc} setDoc={setDoc} li={uiLi} onBackToDraw={() => setScreen("draw")} />}
@@ -8204,6 +8254,7 @@ function AppInner() {
         {/* 늘 붙여 두고 보이기만 켠다 — 화면을 오가도 번역 기록이 남는다 */}
 
         {HAS_AI && <TransAssist li={uiLi} />}
+        {HAS_AI && shareOpen && <SharePanel share={share} tr={tr} li={uiLi} onStart={startShare} onStop={stopShare} onClose={() => setShareOpen(false)} flash={flash} />}
         {!HAS_AI && teaserOpen && <LiteTeaser li={uiLi} onClose={() => setTeaserOpen(false)} />}
         {/* 어느 사이트(판)이고 어느 빌드인지 — 두 사이트의 버전이 같은지 알아보려고 구석에 작게 */}
         <div className="gs-edition" data-noprint style={{ position: "fixed", left: 8, bottom: 3, zIndex: 2, fontSize: 10, color: "#5b6b7b", opacity: 0.55, pointerEvents: "none", fontFamily: FM }}>
@@ -8437,6 +8488,26 @@ const lectureLive = {
   poll: async (room, after, sa, aa) => {
     const r = await fetch(`${LIVE_FN}?room=${encodeURIComponent(room)}&after=${after || 0}${sa == null ? "" : `&sa=${sa}`}${aa == null ? "" : `&aa=${aa}`}`, { cache: "no-store" });
     if (!r.ok) throw new Error("poll " + r.status);
+    return r.json();
+  },
+};
+/* 가계도 실시간 공유 — 방 열기만 접근 코드가 필요하다. 올리는 내용은 이미 암호화된 글자다(liveShareDoc.js) */
+const GENO_LIVE_FN = "/.netlify/functions/genogram-live";
+const genoPost = async (body, viaCode = false) => {
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  const r = await (viaCode ? aiFetch(GENO_LIVE_FN, init) : fetch(GENO_LIVE_FN, init));
+  let data = {}; try { data = await r.json(); } catch {}
+  return { ...data, status: r.status, ok: r.ok };
+};
+const genoLive = {
+  open: () => genoPost({ action: "open" }, true),
+  push: (room, token, sealed) => genoPost({ action: "push", room, token, sealed }),
+  touch: (room, token) => genoPost({ action: "touch", room, token }),
+  close: (room, token) => genoPost({ action: "close", room, token }),
+  closeNow: (room, token) => { try { navigator.sendBeacon(GENO_LIVE_FN, JSON.stringify({ action: "close", room, token })); } catch {} },
+  poll: async (room, after) => {
+    const r = await fetch(`${GENO_LIVE_FN}?room=${encodeURIComponent(room)}&after=${after || 0}`, { cache: "no-store" });
+    if (!r.ok) throw Object.assign(new Error("poll " + r.status), { status: r.status });
     return r.json();
   },
 };
@@ -10469,10 +10540,10 @@ const RowBtn = ({ children, onClick }) => (
 );
 const fileMenuItem = { display: "block", width: "100%", textAlign: "left", background: "transparent", border: "none", cursor: "pointer",
   borderRadius: 6, padding: "8px 10px", fontSize: 13, fontFamily: "inherit", color: T.ink };
-function TopChip({ children, onClick, faded }) {
+function TopChip({ children, onClick, faded, on }) {
   return (
     <button type="button" onClick={onClick}
-      style={{ background: "transparent", color: faded ? "rgba(255,255,255,.42)" : "#fff", cursor: "pointer", flexShrink: 0,
+      style={{ background: on ? "#2E7D4F" : "transparent", color: faded ? "rgba(255,255,255,.42)" : "#fff", cursor: "pointer", flexShrink: 0,
         border: faded ? "1px dashed rgba(255,255,255,.2)" : "1px solid rgba(255,255,255,.24)",
         borderRadius: 15, padding: "6px 12px", fontSize: 12.5, fontFamily: FB, fontWeight: 500, whiteSpace: "nowrap" }}>{children}</button>
   );

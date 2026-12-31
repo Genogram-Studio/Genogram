@@ -1,6 +1,6 @@
 {
  "generatedFrom": "src/App.jsx",
- "count": 1142,
+ "count": 1149,
  "items": [
   {
    "en": "Genogram Studio",
@@ -9453,6 +9453,56 @@
    "ambiguous": false
   },
   {
+   "en": "Live sharing ended because another genogram was opened.",
+   "ko": "다른 가계도를 열어 실시간 공유를 끝냈습니다.",
+   "zh": "已開啟另一個家系圖，即時分享已結束。",
+   "section": "AppInner",
+   "words": 8,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Live sharing has ended. Start again to send a new link.",
+   "ko": "실시간 공유가 끝났습니다. 다시 시작하면 새 링크가 나옵니다.",
+   "zh": "即時分享已結束。重新開始會產生新連結。",
+   "section": "AppInner",
+   "words": 11,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Could not start live sharing. Check the access code and network.",
+   "ko": "실시간 공유를 시작하지 못했습니다. 접근 코드와 인터넷 연결을 확인해 주세요.",
+   "zh": "無法開始即時分享，請確認存取碼與網路。",
+   "section": "AppInner",
+   "words": 11,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Live sharing ended. The shared copy was deleted.",
+   "ko": "실시간 공유를 끝내고 공유한 내용을 지웠습니다.",
+   "zh": "已結束即時分享並刪除分享內容。",
+   "section": "AppInner",
+   "words": 8,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Sharing stopped, but the server did not answer. The shared copy will be deleted automatically within a few hours.",
+   "ko": "공유를 멈췄지만 서버가 답하지 않았습니다. 공유한 내용은 몇 시간 안에 자동으로 지워집니다.",
+   "zh": "已停止分享，但伺服器沒有回應。分享內容將在數小時內自動刪除。",
+   "section": "AppInner",
+   "words": 19,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
    "en": "A copy was downloaded; the original file was not changed.",
    "ko": "복사본을 다운로드했습니다. 원본 파일은 바뀌지 않았습니다.",
    "zh": "已下載副本；原始檔案未變更。",
@@ -9538,6 +9588,26 @@
    "zh": "翻譯 · 口譯",
    "section": "AppInner",
    "words": 3,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Sharing",
+   "ko": "공유 중",
+   "zh": "分享中",
+   "section": "AppInner",
+   "words": 1,
+   "tier": 1,
+   "uses": 1,
+   "ambiguous": false
+  },
+  {
+   "en": "Live sharing",
+   "ko": "실시간 공유",
+   "zh": "即時分享",
+   "section": "AppInner",
+   "words": 2,
    "tier": 1,
    "uses": 1,
    "ambiguous": false
