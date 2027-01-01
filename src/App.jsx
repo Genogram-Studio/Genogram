@@ -7458,7 +7458,7 @@ function VoiceModeSelect({ li, style }) {
 /* 대체 목소리 — 프랑스어·태국어·크메르어처럼 ElevenLabs 목소리가 없는 언어를 읽을 때 쓴다.
    서버의 기본값 대신 이 기기에서 고른 목소리를 쓴다. */
 const OAI_VOICE_KEY = "gs:openai-voice";
-const OAI_VOICES = ["marin", "cedar", "coral", "nova", "alloy", "sage"];
+const OAI_VOICES = ["marin", "cedar", "coral", "alloy", "sage", "ash"];
 const getOaVoice = () => { try { const v = localStorage.getItem(OAI_VOICE_KEY); return OAI_VOICES.includes(v) ? v : "marin"; } catch { return "marin"; } };
 function setOaVoice(v) { try { localStorage.setItem(OAI_VOICE_KEY, v); } catch {} window.dispatchEvent(new Event("gs-openai-voice")); }
 function useOaVoice() {
