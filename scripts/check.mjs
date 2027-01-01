@@ -17,7 +17,7 @@ const fails = [];
 for (const needle of ["/.netlify/functions", "gpt-translate", "x-access-code", "gs:trans", "gs:code", "gs:tier", "gs:glossary", "gs:assist", "gpt-4o-mini-tts"]) {
   if (lite.includes(needle)) fails.push(`기본판에 "${needle}"가 남아 있음`);
 }
-for (const needle of ["/.netlify/functions/gpt-translate", "/.netlify/functions/tts", "/.netlify/functions/whisper", "x-access-code", "gs:tier", "gs:glossary"]) {
+for (const needle of ["/.netlify/functions/gpt-translate", "/.netlify/functions/genogram-live", "/.netlify/functions/tts", "/.netlify/functions/whisper", "x-access-code", "gs:tier", "gs:glossary"]) {
   if (!full.includes(needle)) fails.push(`통역판에 "${needle}"가 없음`);
 }
 if (!lite.includes("별도 사이트(통역판)로 분리했습니다")) fails.push("기본판에 번역·통역 안내창 문구가 없음");
